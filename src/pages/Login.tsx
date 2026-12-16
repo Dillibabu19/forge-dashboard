@@ -45,12 +45,23 @@ export default function Login() {
         </>
       }
       footer={
-        <>
-          No account yet?{" "}
-          <Link to="/signup" className="font-medium text-link hover:underline">
-            Create one
-          </Link>
-        </>
+        <div className="space-y-2">
+          <p>
+            <Link
+              to="/forgot-password"
+              state={{ email }}
+              className="font-medium text-link hover:underline"
+            >
+              Forgot your password?
+            </Link>
+          </p>
+          <p>
+            No account yet?{" "}
+            <Link to="/signup" className="font-medium text-link hover:underline">
+              Create one
+            </Link>
+          </p>
+        </div>
       }
     >
       <form onSubmit={submit} className="space-y-4">

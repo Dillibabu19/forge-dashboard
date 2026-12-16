@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { getMySessions, logoutEverywhere, revokeMySession } from "../api/auth";
-import { errorMessage } from "../api/axios";
+import { changePassword, getMySessions, logoutEverywhere, revokeMySession } from "../api/auth";
+import { errorMessage, errorStatus } from "../api/axios";
+import { FormError } from "../components/AuthLayout";
+import { NewPasswordField } from "../components/NewPasswordField";
 import { Page, Section } from "../components/Page";
 import { SessionList } from "../components/SessionList";
 import { Button } from "../components/ui/Button";
 import { CopyButton } from "../components/ui/CopyButton";
 import { ConfirmDialog } from "../components/ui/Dialog";
+import { PasswordField } from "../components/ui/PasswordField";
 import { LoadError, Skeleton } from "../components/ui/States";
 import { capitalize } from "../lib/format";
 import { useMe } from "../lib/hooks";
@@ -32,6 +35,9 @@ export default function Account() {
           </dd>
         </dl>
       </Section>
+      <Section title="Password" description="Changing it signs out your other devices.">
+        <PasswordForm email={me.email} />
+      </Section>
       <Section
         title="Devices"
         description="Where you are signed in. A device that you sign out loses access within 15 minutes."
@@ -39,6 +45,52 @@ export default function Account() {
         <MySessions />
       </Section>
     </Page>
+  );
+}
+
+function PasswordForm({ email }: { email: string }) {
+  const queryClient = useQueryClient();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+
+  const change = useMutation({
+    mutationFn: () => changePassword(current, next),
+    onSuccess: () => {
+      setCurrent("");
+      setNext("");
+      toast("Password changed");
+      queryClient.invalidateQueries({ queryKey: ["my-sessions"] });
+    },
+  });
+  const isWrong = errorStatus(change.error) === 400;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    change.mutate();
+  };
+
+  return (
+    <form onSubmit={submit} className="max-w-md space-y-5">
+      {/* Tells password managers which account to update. */}
+      <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
+      <PasswordField
+        label="Current password"
+        name="current-password"
+        autoComplete="current-password"
+        required
+        value={current}
+        onChange={(event) => {
+          setCurrent(event.target.value);
+          change.reset();
+        }}
+        error={isWrong ? "That's not your current password." : undefined}
+      />
+      <NewPasswordField label="New password" value={next} onChange={setNext} />
+      {change.error && !isWrong && <FormError>{errorMessage(change.error)}</FormError>}
+      <Button type="submit" variant="primary" loading={change.isPending}>
+        Change password
+      </Button>
+    </form>
   );
 }
 

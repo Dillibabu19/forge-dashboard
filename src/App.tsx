@@ -5,9 +5,11 @@ import { LoadError, Message } from "./components/ui/States";
 import { useMe } from "./lib/hooks";
 import { useToken } from "./lib/token";
 import Account from "./pages/Account";
+import ForgotPassword from "./pages/ForgotPassword";
 import Login from "./pages/Login";
 import Logout from "./pages/Logout";
 import Overview from "./pages/Overview";
+import ResetPassword from "./pages/ResetPassword";
 import Settings from "./pages/Settings";
 import Signup from "./pages/Signup";
 import UserDetail from "./pages/UserDetail";
@@ -21,6 +23,8 @@ export default function App() {
       <Route path="/logout" element={<Logout />} />
       <Route path="/signup" element={<Signup />} />
       <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<RequireAuth />}>
         <Route element={<RequireAdmin />}>
           <Route path="/" element={<Overview />} />

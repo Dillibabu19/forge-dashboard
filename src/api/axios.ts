@@ -66,9 +66,9 @@ api.interceptors.response.use(undefined, async (error: unknown) => {
 export function errorMessage(error: unknown): string {
   if (!isAxiosError(error)) return "Something went wrong. Try again.";
   if (!error.response) return `Can't reach the API at ${API_URL}. Check that it's running.`;
-  if (error.response.status === 429) return "Too many requests. Wait a minute, then try again.";
   const detail = (error.response.data as { detail?: unknown } | undefined)?.detail;
-  if (typeof detail === "string") return detail;
+  if (typeof detail === "string" && detail !== "Too many requests") return detail;
+  if (error.response.status === 429) return "Too many requests. Wait a minute, then try again.";
   if (error.response.status === 422) return "Some of those details aren't valid.";
   return "The API returned an error. Try again.";
 }

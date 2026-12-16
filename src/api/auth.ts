@@ -12,6 +12,14 @@ export const resendVerification = (email: string) =>
 
 export const verifyEmail = (token: string) => api.get("/auth/verify-email", { params: { token } });
 
+export const forgotPassword = (email: string) => api.post("/auth/forgot-password", { email });
+
+export const resetPassword = (token: string, password: string) =>
+  api.post("/auth/reset-password", { token, password });
+
+export const changePassword = (current_password: string, new_password: string) =>
+  api.post("/auth/change-password", { current_password, new_password });
+
 export const logout = () => api.post("/auth/logout");
 
 export const logoutEverywhere = () => api.post("/auth/logout/all");
