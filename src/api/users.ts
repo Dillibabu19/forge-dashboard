@@ -1,4 +1,17 @@
 import { api } from "./axios";
+import type { Role, Session, User, UserList, UserStatus } from "./types";
+
+export type UserSort = "email" | "created_at" | "last_active_at";
+
+export interface UserQuery {
+  search?: string;
+  status?: UserStatus;
+  role_id?: string;
+  sort?: UserSort;
+  order?: "asc" | "desc";
+  limit?: number;
+  offset?: number;
+}
 
 export interface UserUpdate {
   email?: string;
@@ -6,17 +19,22 @@ export interface UserUpdate {
   is_active?: boolean;
 }
 
-export const get_users = async () => {
-  const res = await api.get("/user");
-  return res.data;
-};
+export const getUsers = async (params: UserQuery, signal?: AbortSignal) =>
+  (await api.get<UserList>("/user/", { params, signal })).data;
 
-export const delete_user = async (user_id: string) => {
-  const res = await api.delete(`/user/${user_id}`);
-  return res.data;
-};
+export const getUser = async (id: string) => (await api.get<User>(`/user/${id}`)).data;
 
-export const update_user = async (id: string, payload: UserUpdate) => {
-  const res = await api.put(`/user/${id}`, payload);
-  return res.data;
-};
+export const updateUser = async (id: string, payload: UserUpdate) =>
+  (await api.put<User>(`/user/${id}`, payload)).data;
+
+export const deleteUser = (id: string) => api.delete(`/user/${id}`);
+
+export const getUserSessions = async (id: string) =>
+  (await api.get<Session[]>(`/user/${id}/sessions`)).data;
+
+export const revokeUserSession = (id: string, sessionId: string) =>
+  api.delete(`/user/${id}/sessions/${sessionId}`);
+
+export const revokeUserSessions = (id: string) => api.delete(`/user/${id}/sessions`);
+
+export const getRoles = async () => (await api.get<Role[]>("/role/")).data;

@@ -1,191 +1,334 @@
-import { useEffect, useState } from "react";
-import { get_users, delete_user, update_user } from "../api/users";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import clsx from "clsx";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import type { User, UserStatus } from "../api/types";
+import { getUsers, type UserSort } from "../api/users";
+import { Page } from "../components/Page";
+import { Button } from "../components/ui/Button";
+import { inputClass } from "../components/ui/Field";
+import { Segmented } from "../components/ui/Segmented";
+import { Select } from "../components/ui/Select";
+import { LoadError, Message, Skeleton } from "../components/ui/States";
+import { Status } from "../components/ui/Status";
+import { Time } from "../components/ui/Time";
+import { capitalize, formatDate, formatNumber, plural } from "../lib/format";
+import { useRoles } from "../lib/hooks";
 
-interface User {
-  id: string;
-  email: string;
-  role: string;
-  role_id?: string;
-  is_active?: boolean;
-}
+const PAGE_SIZE = 25;
 
-interface UserUpdateForm {
-  email: string;
-  role_id: string;
-  is_active: boolean;
+const COLUMNS: { key: string; label: string; sort?: UserSort; className?: string }[] = [
+  { key: "email", label: "Email", sort: "email" },
+  { key: "status", label: "Status", className: "w-[120px]" },
+  { key: "role", label: "Role", className: "hidden w-[100px] sm:table-cell" },
+  { key: "last_active_at", label: "Last active", sort: "last_active_at", className: "hidden w-[150px] md:table-cell" },
+  { key: "created_at", label: "Joined", sort: "created_at", className: "hidden w-[130px] md:table-cell" },
+];
+
+const isSort = (value: string | null): value is UserSort => COLUMNS.some(({ sort }) => sort === value);
+const isStatus = (value: string | null): value is UserStatus =>
+  value === "active" || value === "pending" || value === "suspended";
+
+/** Filters, sorting and the page live in the URL, so a view can be shared or reloaded. */
+function useUserFilters() {
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status");
+  const sort = params.get("sort");
+  const filters = {
+    search: params.get("q") ?? "",
+    status: isStatus(status) ? status : undefined,
+    role: params.get("role") ?? "",
+    sort: isSort(sort) ? sort : "created_at",
+    order: params.get("order") === "asc" ? ("asc" as const) : ("desc" as const),
+    page: Math.max(1, Math.floor(Number(params.get("page"))) || 1),
+  };
+
+  const update = (changes: Record<string, string | undefined>) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("page"); // a new filter starts at page 1
+        for (const [key, value] of Object.entries(changes)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      // Filters refine one view, while each page is a step Back should return to.
+      { replace: !("page" in changes) },
+    );
+
+  return { filters, update };
 }
 
 export default function Users() {
-  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const { filters, update } = useUserFilters();
+  const roles = useRoles();
 
-  const [formData, setFormData] = useState<UserUpdateForm>({
-    email: "",
-    role_id: "",
-    is_active: true,
+  const query = {
+    search: filters.search || undefined,
+    status: filters.status,
+    role_id: filters.role || undefined,
+    sort: filters.sort,
+    order: filters.order,
+    limit: PAGE_SIZE,
+    offset: (filters.page - 1) * PAGE_SIZE,
+  };
+  const users = useQuery({
+    queryKey: ["users", "list", query],
+    queryFn: ({ signal }) => getUsers(query, signal),
+    placeholderData: keepPreviousData,
   });
 
-  const handleEditClick = (user: User) => {
-    setEditingUser(user);
+  const counts = users.data?.counts;
+  const isFiltered = Boolean(filters.search || filters.status || filters.role || filters.page > 1);
+  const withCount = (label: string, count?: number) => (
+    <>
+      {label}
+      {count !== undefined && (
+        <span className="ml-1.5 font-normal tabular-nums text-ink-3">{formatNumber(count)}</span>
+      )}
+    </>
+  );
 
-    setFormData({
-      email: user.email,
-      role_id: user.role_id ?? "",
-      is_active: user.is_active ?? true,
-    });
-  };
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
-  ) => {
-    const target = e.target as HTMLInputElement;
-    const { name, value, type, checked } = target;
-
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === "checkbox" ? checked : value,
-    }));
+  const toggleSort = (sort: UserSort) => {
+    const first = sort === "email" ? "asc" : "desc";
+    const flipped = filters.order === "asc" ? "desc" : "asc";
+    update({ sort, order: filters.sort === sort ? flipped : first });
   };
 
-  const handleUpdate = async () => {
-    if (!editingUser) return;
+  return (
+    <Page title="Users">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <SearchBox applied={filters.search} onSearch={(q) => update({ q })} />
+        <Segmented
+          label="Status"
+          value={filters.status ?? "all"}
+          onChange={(status) => update({ status: status === "all" ? undefined : status })}
+          options={[
+            { value: "all", label: withCount("All", counts?.total) },
+            { value: "active", label: withCount("Active", counts?.active) },
+            { value: "pending", label: withCount("Pending", counts?.pending) },
+            { value: "suspended", label: withCount("Suspended", counts?.suspended) },
+          ]}
+        />
+        <Select
+          label="Role"
+          value={filters.role || "any"}
+          onChange={(role) => update({ role: role === "any" ? undefined : role })}
+          options={[
+            { value: "any", label: "Any role" },
+            ...(roles.data ?? []).map(({ id, name }) => ({ value: id, label: capitalize(name) })),
+          ]}
+        />
+      </div>
 
-    try {
-      await update_user(editingUser.id, formData);
+      {users.error && !users.data ? (
+        <LoadError error={users.error} retry={() => users.refetch()} />
+      ) : (
+        <>
+          <table
+            className={clsx("w-full table-fixed transition-opacity", users.isPlaceholderData && "opacity-60")}
+            aria-busy={users.isFetching}
+          >
+            <thead>
+              <tr className="border-b border-line text-left text-ink-3">
+                {COLUMNS.map(({ key, label, sort, className }) => {
+                  const sorted = sort !== undefined && filters.sort === sort;
+                  const Arrow = filters.order === "asc" ? ArrowUp : ArrowDown;
+                  return (
+                    <th
+                      key={key}
+                      scope="col"
+                      aria-sort={sorted ? (filters.order === "asc" ? "ascending" : "descending") : undefined}
+                      className={clsx("h-9 px-2 font-normal", className)}
+                    >
+                      {sort ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleSort(sort)}
+                          className={clsx("inline-flex items-center gap-1 rounded hover:text-ink", sorted && "text-ink")}
+                        >
+                          {label}
+                          {sorted && <Arrow className="size-3" aria-hidden />}
+                        </button>
+                      ) : (
+                        label
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {users.data
+                ? users.data.items.map((user) => <UserRow key={user.id} user={user} />)
+                : Array.from({ length: 8 }, (_, i) => (
+                    <tr key={i} className="border-b border-line">
+                      <td colSpan={COLUMNS.length} className="h-11 px-2">
+                        <Skeleton className="h-4 w-full" />
+                      </td>
+                    </tr>
+                  ))}
+            </tbody>
+          </table>
 
-      setUsers((prev) =>
-        prev.map((u) => (u.id === editingUser.id ? { ...u, ...formData } : u)),
-      );
+          {users.data?.items.length === 0 &&
+            (isFiltered ? (
+              <Message
+                title="No users match"
+                action={
+                  <Button onClick={() => update({ q: undefined, status: undefined, role: undefined })}>
+                    Clear filters
+                  </Button>
+                }
+              >
+                Try a different search, status or role.
+              </Message>
+            ) : (
+              <Message title="No users yet">People appear here as soon as they sign up.</Message>
+            ))}
 
-      setEditingUser(null);
-    } catch (err) {
-      console.error("Update failed", err);
+          {users.data && users.data.items.length > 0 && (
+            <Pagination
+              page={filters.page}
+              total={users.data.total}
+              onChange={(page) => update({ page: page === 1 ? undefined : String(page) })}
+            />
+          )}
+        </>
+      )}
+    </Page>
+  );
+}
+
+function UserRow({ user }: { user: User }) {
+  return (
+    <tr className="relative border-b border-line transition-colors hover:bg-panel">
+      <td className="h-11 truncate px-2">
+        {/* The link covers the whole row, so it can be opened in a new tab from anywhere. */}
+        <Link
+          to={`/users/${user.id}`}
+          className="font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
+        >
+          {user.email}
+        </Link>
+      </td>
+      <td className="px-2">
+        <Status value={user.status} />
+      </td>
+      <td className="hidden px-2 text-ink-2 sm:table-cell">{user.role ? capitalize(user.role) : "None"}</td>
+      <td className="hidden px-2 text-ink-2 md:table-cell">
+        <Time value={user.last_active_at} />
+      </td>
+      <td className="hidden px-2 text-ink-2 md:table-cell">{formatDate(user.created_at)}</td>
+    </tr>
+  );
+}
+
+function SearchBox({ applied, onSearch }: { applied: string; onSearch: (value: string) => void }) {
+  const [value, setValue] = useState(applied);
+  const [lastApplied, setLastApplied] = useState(applied);
+  const [sent, setSent] = useState(applied);
+  const input = useRef<HTMLInputElement>(null);
+
+  // The search can also change from outside, through "Clear filters" or the Back button.
+  if (applied !== lastApplied) {
+    setLastApplied(applied);
+    if (applied !== sent) {
+      setSent(applied);
+      setValue(applied);
     }
-  };
+  }
 
-  const [users, setUsers] = useState<User[]>([]);
+  // Searches once typing pauses. Depending on onSearch keeps the other filters up to date.
+  const search = value.trim();
+  useEffect(() => {
+    if (search === applied) return;
+    const timer = setTimeout(() => {
+      setSent(search);
+      onSearch(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, applied, onSearch]);
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this user?")) return;
-    try {
-      const data = await delete_user(id);
-      setUsers((prev) => prev.filter((user) => user.id !== id));
-      console.log(data);
-    } catch (error) {
-      console.error("Failed to delete user", error);
-    }
+  const clear = () => {
+    setValue("");
+    setSent("");
+    onSearch("");
   };
 
   useEffect(() => {
-    // temporary fake data until API is connected
-    const fetchUsers = async () => {
-      try {
-        const data = await get_users();
-        setUsers(data);
-      } catch (error) {
-        console.error("Failed to fetch users", error);
-      }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement).closest("input, textarea, [role=dialog]");
+      if (event.key !== "/" || typing) return;
+      event.preventDefault();
+      input.current?.focus();
     };
-
-    fetchUsers();
-    // setUsers([
-    //   { id: 1, email: "admin@example.com", role: "Admin" },
-    //   { id: 2, email: "manager@example.com", role: "Manager" },
-    //   { id: 3, email: "user@example.com", role: "User" },
-    // ]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-primary mb-6">Users</h1>
+    <div className="relative w-full sm:w-64">
+      <Search
+        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3"
+        aria-hidden
+      />
+      <input
+        ref={input}
+        type="text"
+        aria-label="Search by email"
+        placeholder="Search by email"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => event.key === "Escape" && clear()}
+        autoComplete="off"
+        spellCheck={false}
+        className={clsx(inputClass, "pl-8 pr-8 md:h-8")}
+      />
+      {value ? (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            clear();
+            input.current?.focus();
+          }}
+          className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded text-ink-3 hover:text-ink"
+        >
+          <X className="size-3.5" aria-hidden />
+        </button>
+      ) : (
+        <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 font-sans text-xs text-ink-3 md:block">
+          /
+        </kbd>
+      )}
+    </div>
+  );
+}
 
-      <div className="bg-white shadow rounded-lg p-6">
-        <table className="w-full text-left">
-          <thead className="border-b">
-            <tr>
-              <th className="p-3">ID</th>
-              <th className="p-3">Email</th>
-              <th className="p-3">Role</th>
-              <th className="p-3">Actions</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id} className="border-b">
-                <td className="p-3">{user.id}</td>
-                <td className="p-3">{user.email}</td>
-                <td className="p-3">{user.role}</td>
-
-                <td className="p-3 flex gap-2">
-                  <button
-                    className="text-blue-600 hover:underline"
-                    onClick={() => handleEditClick(user)}
-                  >
-                    Edit
-                  </button>
-
-                  <button
-                    className="text-red-600 hover:underline"
-                    onClick={() => handleDelete(user.id.toString())}
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {editingUser && (
-          <div className="fixed inset-0 flex items-center justify-center bg-black/40">
-            <div className="bg-white p-6 rounded-lg shadow w-96">
-              <h2 className="text-lg font-semibold mb-4">Edit User</h2>
-
-              <div className="space-y-3">
-                <input
-                  name="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  placeholder="Email"
-                  className="w-full border p-2 rounded"
-                />
-
-                <input
-                  name="role_id"
-                  value={formData.role_id}
-                  onChange={handleChange}
-                  placeholder="Role ID"
-                  className="w-full border p-2 rounded"
-                />
-
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    name="is_active"
-                    checked={formData.is_active}
-                    onChange={handleChange}
-                  />
-                  Active
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-2 mt-4">
-                <button
-                  className="px-3 py-1 border rounded"
-                  onClick={() => setEditingUser(null)}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  className="px-3 py-1 bg-blue-600 text-white rounded"
-                  onClick={handleUpdate}
-                >
-                  Save
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+function Pagination({ page, total, onChange }: { page: number; total: number; onChange: (page: number) => void }) {
+  const first = (page - 1) * PAGE_SIZE + 1;
+  const last = Math.min(page * PAGE_SIZE, total);
+  return (
+    <div className="mt-3 flex min-h-9 items-center justify-between px-2">
+      <span className="tabular-nums text-ink-2">
+        {total > PAGE_SIZE
+          ? `${formatNumber(first)}–${formatNumber(last)} of ${formatNumber(total)}`
+          : plural(total, "user")}
+      </span>
+      {total > PAGE_SIZE && (
+        <div className="flex gap-1">
+          <Button icon aria-label="Previous page" disabled={page === 1} onClick={() => onChange(page - 1)}>
+            <ChevronLeft className="size-4" aria-hidden />
+          </Button>
+          <Button icon aria-label="Next page" disabled={last >= total} onClick={() => onChange(page + 1)}>
+            <ChevronRight className="size-4" aria-hidden />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

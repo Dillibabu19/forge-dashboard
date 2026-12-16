@@ -1,14 +1,40 @@
-// import React from "react";
-import ReactDOM from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import App from "./App";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Toaster } from "sonner";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./index.css";
-// mount the application into the root div
-const root = ReactDOM.createRoot(
-  document.getElementById("root") as HTMLElement,
-);
-root.render(
-  <BrowserRouter>
-    <App />
-  </BrowserRouter>,
+import { errorStatus } from "./api/axios";
+import App from "./App";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 10_000,
+      // Asking again doesn't change a 4xx answer.
+      retry: (failures, error) => failures < 2 && (errorStatus(error) ?? 500) >= 500,
+    },
+  },
+});
+
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={queryClient}>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+    <Toaster
+      position="bottom-right"
+      style={{ fontFamily: "inherit" }}
+      toastOptions={{
+        style: {
+          background: "var(--raised)",
+          color: "var(--ink)",
+          border: "none",
+          boxShadow: "var(--shadow-overlay)",
+          fontSize: 13,
+        },
+      }}
+    />
+  </QueryClientProvider>,
 );

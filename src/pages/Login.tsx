@@ -1,80 +1,114 @@
-import { useState } from "react";
-import { login } from "../api/auth";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { login, resendVerification } from "../api/auth";
+import { errorMessage } from "../api/axios";
+import { AuthLayout, FormError } from "../components/AuthLayout";
+import { Button } from "../components/ui/Button";
+import { Field } from "../components/ui/Field";
+import { PasswordField } from "../components/ui/PasswordField";
+import { TENANT_SLUG } from "../lib/config";
+import { setToken, useToken } from "../lib/token";
 
 export default function Login() {
-  const [email, setEmail] = useState("");
+  const token = useToken();
+  const state = useLocation().state as { from?: string; email?: string } | null;
+  const [email, setEmail] = useState(state?.email ?? "");
   const [password, setPassword] = useState("");
-  const navigate = useNavigate();
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const data = await login(email, password);
-      console.log("Access Token:", data.access_token);
+  const signIn = useMutation({
+    mutationFn: () => login(email, password),
+    onSuccess: ({ access_token }) => setToken(access_token),
+  });
 
-      // store access token temporarily (we improve later)
-      localStorage.setItem("access_token", data.access_token);
+  // Drops what the last user loaded, also when they signed out in another tab.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (!token) queryClient.clear();
+  }, [token, queryClient]);
 
-      navigate("/dashboard");
-    } catch (err: any) {
-      alert(err.response?.data?.detail || "Login failed");
-    }
+  if (token) return <Navigate to={state?.from ?? "/"} replace />;
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    signIn.mutate();
   };
 
+  const message = signIn.error && errorMessage(signIn.error);
+
   return (
-    // <div>
-    //   <h2>Login</h2>
-    //   <form onSubmit={handleLogin}>
-    //     <input
-    //       type="email"
-    //       placeholder="Email"
-    //       value={email}
-    //       onChange={(e) => setEmail(e.target.value)}
-    //     />
-    //     <br />
-    //     <input
-    //       type="password"
-    //       placeholder="Password"
-    //       value={password}
-    //       onChange={(e) => setPassword(e.target.value)}
-    //     />
-    //     <br />
-    //     <button type="submit">Login</button>
-    //   </form>
-    // </div>
+    <AuthLayout
+      title="Sign in to Forge"
+      description={
+        <>
+          Tenant <span className="font-medium text-ink">{TENANT_SLUG}</span>
+        </>
+      }
+      footer={
+        <>
+          No account yet?{" "}
+          <Link to="/signup" className="font-medium text-link hover:underline">
+            Create one
+          </Link>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field
+          label="Email"
+          type="email"
+          name="email"
+          autoComplete="username"
+          required
+          autoFocus
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <PasswordField
+          label="Password"
+          name="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        {message === "Email not verified" ? (
+          <ResendLink email={email} />
+        ) : (
+          message && (
+            <FormError>
+              {message === "Invalid credentials" ? "That email and password don't match." : message}
+            </FormError>
+          )
+        )}
+        <Button type="submit" variant="primary" className="w-full md:h-9" loading={signIn.isPending}>
+          Sign in
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
 
-    <div className="h-screen flex items-center justify-center bg-gradient-to-br from-primary to-soft">
-      <div className="bg-white p-8 rounded-xl shadow-lg w-80">
-        <h2 className="text-2xl font-bold text-primary text-center mb-6">
-          Welcome Back
-        </h2>
-
-        <form className="flex flex-col gap-4" onSubmit={handleLogin}>
-          <input
-            type="email"
-            placeholder="Email"
-            className="border p-3 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-
-          <input
-            type="password"
-            placeholder="Password"
-            className="border p-3 rounded-md focus:outline-none focus:ring-2 focus:ring-primary"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
+function ResendLink({ email }: { email: string }) {
+  const resend = useMutation({ mutationFn: () => resendVerification(email) });
+  return (
+    <div role="alert" className="rounded-md border border-line-strong bg-panel px-3 py-2.5">
+      {resend.isSuccess ? (
+        "We sent a new link. It works for 10 minutes."
+      ) : (
+        <>
+          Verify your email before signing in.{" "}
           <button
-            type="submit"
-            className="bg-primary text-white p-3 rounded-md hover:bg-secondary transition"
+            type="button"
+            disabled={resend.isPending}
+            onClick={() => resend.mutate()}
+            className="rounded font-medium text-link hover:underline disabled:opacity-50"
           >
-            Login
+            Send a new link
           </button>
-        </form>
-      </div>
+          {resend.error && <p className="mt-1 text-bad-text">{errorMessage(resend.error)}</p>}
+        </>
+      )}
     </div>
   );
 }
