@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { getOverview, type OverviewDays } from "../api/tenant";
 import type { Overview as OverviewData, UserCounts, UserStatus } from "../api/types";
 import { getUsers } from "../api/users";
+import { GettingStarted } from "../components/GettingStarted";
 import { Page } from "../components/Page";
 import { SignupsChart } from "../components/SignupsChart";
 import { Segmented } from "../components/ui/Segmented";
@@ -12,6 +13,7 @@ import { LoadError, Skeleton } from "../components/ui/States";
 import { Status } from "../components/ui/Status";
 import { Time } from "../components/ui/Time";
 import { formatNumber } from "../lib/format";
+import { useTenant } from "../lib/hooks";
 
 const RANGES: { value: OverviewDays; label: string }[] = [
   { value: "7", label: "7 days" },
@@ -20,13 +22,21 @@ const RANGES: { value: OverviewDays; label: string }[] = [
 ];
 
 export default function Overview() {
+  const { slug } = useTenant();
   const [days, setDays] = useState<OverviewDays>("30");
   const overview = useQuery({
-    queryKey: ["overview", days],
-    queryFn: () => getOverview(days),
+    queryKey: [slug, "overview", days],
+    queryFn: () => getOverview(slug, days),
     placeholderData: keepPreviousData,
   });
 
+  if (overview.data?.counts.total === 0) {
+    return (
+      <Page title="Overview">
+        <GettingStarted />
+      </Page>
+    );
+  }
   return (
     <Page
       title="Overview"
@@ -92,6 +102,7 @@ const STATUSES: { status: UserStatus; color: string }[] = [
 ];
 
 function UserSummary({ data }: { data?: OverviewData }) {
+  const { slug } = useTenant();
   if (!data) {
     return (
       <div className="space-y-4">
@@ -110,7 +121,7 @@ function UserSummary({ data }: { data?: OverviewData }) {
         {STATUSES.map(({ status }) => (
           <li key={status}>
             <Link
-              to={`/users?status=${status}`}
+              to={`/t/${slug}/users?status=${status}`}
               className="flex h-9 items-center justify-between rounded-md px-2 transition-colors hover:bg-hover"
             >
               <Status value={status} />
@@ -145,16 +156,17 @@ function StatusBar({ counts }: { counts: UserCounts }) {
 const NEWEST = { sort: "created_at", order: "desc", limit: 5 } as const;
 
 function NewestUsers() {
+  const { slug } = useTenant();
   const newest = useQuery({
-    queryKey: ["users", "list", NEWEST],
-    queryFn: ({ signal }) => getUsers(NEWEST, signal),
+    queryKey: [slug, "users", "list", NEWEST],
+    queryFn: ({ signal }) => getUsers(slug, NEWEST, signal),
   });
 
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
         <h2 className="font-semibold">Newest users</h2>
-        <Link to="/users" className="rounded text-ink-2 hover:text-ink">
+        <Link to={`/t/${slug}/users`} className="rounded text-ink-2 hover:text-ink">
           View all
         </Link>
       </div>
@@ -165,7 +177,7 @@ function NewestUsers() {
           {newest.data?.items.map((user) => (
             <li key={user.id}>
               <Link
-                to={`/users/${user.id}`}
+                to={`/t/${slug}/users/${user.id}`}
                 className="grid h-10 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-md px-2 transition-colors hover:bg-hover sm:grid-cols-[minmax(0,1fr)_112px_112px]"
               >
                 <span className="truncate font-medium">{user.email}</span>

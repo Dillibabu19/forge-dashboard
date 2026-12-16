@@ -2,14 +2,17 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Command } from "cmdk";
-import type { Me } from "../api/types";
+import { Dialog as Radix } from "radix-ui";
+import type { MyTenant } from "../api/types";
 import { getUsers } from "../api/users";
-import { useDebounced } from "../lib/hooks";
+import { returnFocus } from "../lib/focus";
+import { useDebounced, useMyTenants } from "../lib/hooks";
+import { TENANT_PAGES } from "../lib/pages";
 import { setTheme } from "../lib/theme";
 import { Status } from "./ui/Status";
 
 interface Props {
-  me: Me;
+  tenant?: MyTenant;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -17,31 +20,39 @@ interface Props {
 const item =
   "flex h-9 cursor-default select-none items-center justify-between gap-4 rounded-md px-2 data-[selected=true]:bg-hover";
 
-export function CommandMenu({ me, open, onOpenChange }: Props) {
+// Not cmdk's own dialog, which loses the keyboard focus when it closes.
+export function CommandMenu({ tenant, open, onOpenChange }: Props) {
   return (
-    <Command.Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      label="Search"
-      shouldFilter={false} // the API filters users, and the pages are filtered below
-      loop
-      overlayClassName="fixed inset-0 z-40 animate-fade-in bg-black/40"
-      contentClassName="fixed inset-x-4 top-[14vh] z-50 mx-auto max-w-xl animate-pop-in overflow-hidden rounded-xl bg-raised shadow-overlay focus:outline-none"
-    >
-      {open && <Contents isAdmin={me.role === "admin"} close={() => onOpenChange(false)} />}
-    </Command.Dialog>
+    <Radix.Root open={open} onOpenChange={onOpenChange}>
+      <Radix.Portal>
+        <Radix.Overlay className="fixed inset-0 z-40 animate-fade-in bg-black/40" />
+        <Radix.Content
+          aria-describedby={undefined}
+          onCloseAutoFocus={returnFocus}
+          className="fixed inset-x-4 top-[14vh] z-50 mx-auto max-w-xl animate-pop-in overflow-hidden rounded-xl bg-raised shadow-overlay focus:outline-none"
+        >
+          <Radix.Title className="sr-only">Search</Radix.Title>
+          {/* The API filters users, and the pages are filtered below. */}
+          <Command label="Search" shouldFilter={false} loop>
+            <Contents tenant={tenant} close={() => onOpenChange(false)} />
+          </Command>
+        </Radix.Content>
+      </Radix.Portal>
+    </Radix.Root>
   );
 }
 
-function Contents({ isAdmin, close }: { isAdmin: boolean; close: () => void }) {
+function Contents({ tenant, close }: { tenant?: MyTenant; close: () => void }) {
   const navigate = useNavigate();
+  const { tenants = [] } = useMyTenants().data ?? {};
   const [query, setQuery] = useState("");
   const search = useDebounced(query.trim(), 150);
+  const canSearch = tenant?.is_active ?? false;
 
   const users = useQuery({
-    queryKey: ["users", "command", search],
-    queryFn: ({ signal }) => getUsers({ search, limit: 6 }, signal),
-    enabled: isAdmin && search !== "",
+    queryKey: [tenant?.slug, "users", "command", search],
+    queryFn: ({ signal }) => getUsers(tenant!.slug, { search, limit: 6 }, signal),
+    enabled: canSearch && search !== "",
     placeholderData: (previous) => previous,
   });
 
@@ -53,17 +64,20 @@ function Contents({ isAdmin, close }: { isAdmin: boolean; close: () => void }) {
     close();
     setTheme(value);
   };
+  const home = `/t/${tenant?.slug}`;
 
   const commands = [
-    ...(isAdmin
+    ...(tenant
       ? [
-          { label: "Overview", run: go("/") },
-          { label: "Users", run: go("/users") },
-          { label: "Pending users", run: go("/users?status=pending") },
-          { label: "Suspended users", run: go("/users?status=suspended") },
-          { label: "Settings", run: go("/settings") },
+          ...TENANT_PAGES.map(({ path, label }) => ({ label, run: go(home + path) })),
+          { label: "Pending users", run: go(`${home}/users?status=pending`) },
+          { label: "Suspended users", run: go(`${home}/users?status=suspended`) },
         ]
       : []),
+    ...tenants
+      .filter(({ slug }) => slug !== tenant?.slug)
+      .map(({ slug, name }) => ({ label: `Switch to ${name ?? slug}`, key: slug, run: go(`/t/${slug}`) })),
+    { label: "New tenant", run: go("/new") },
     { label: "Your account", run: go("/account") },
     { label: "Use light theme", run: theme("light") },
     { label: "Use dark theme", run: theme("dark") },
@@ -74,24 +88,24 @@ function Contents({ isAdmin, close }: { isAdmin: boolean; close: () => void }) {
   // or pressing Enter right after typing would open them.
   const typed = query.trim().toLowerCase();
   const matches =
-    typed && isAdmin
+    typed && canSearch
       ? (users.data?.items ?? []).filter(({ email }) => email?.toLowerCase().includes(typed))
       : [];
-  const searching = query.trim() !== "" && isAdmin && (users.isFetching || search !== query.trim());
+  const searching = query.trim() !== "" && canSearch && (users.isFetching || search !== query.trim());
 
   return (
     <>
       <Command.Input
         value={query}
         onValueChange={setQuery}
-        placeholder={isAdmin ? "Search users by email, or jump to a page" : "Jump to a page"}
+        placeholder={canSearch ? "Search users by email, or jump to a page" : "Jump to a page"}
         className="h-12 w-full border-b border-line bg-transparent px-4 text-[15px] placeholder:text-ink-3 focus-visible:outline-none"
       />
       <Command.List className="max-h-[min(380px,50vh)] overflow-y-auto p-2 pt-0">
         {matches.length > 0 && (
           <Command.Group heading="Users">
             {matches.map((user) => (
-              <Command.Item key={user.id} value={user.id} onSelect={go(`/users/${user.id}`)} className={item}>
+              <Command.Item key={user.id} value={user.id} onSelect={go(`${home}/users/${user.id}`)} className={item}>
                 <span className="truncate">{user.email}</span>
                 <span className="text-ink-2">
                   <Status value={user.status} />
@@ -102,11 +116,14 @@ function Contents({ isAdmin, close }: { isAdmin: boolean; close: () => void }) {
         )}
         {commands.length > 0 && (
           <Command.Group heading="Go to">
-            {commands.map(({ label, run }) => (
-              <Command.Item key={label} value={label} onSelect={run} className={item}>
-                {label}
-              </Command.Item>
-            ))}
+            {commands.map(({ label, run, ...rest }) => {
+              const key = "key" in rest ? `tenant ${rest.key}` : label; // two tenants may share a name
+              return (
+                <Command.Item key={key} value={key} onSelect={run} className={item}>
+                  {label}
+                </Command.Item>
+              );
+            })}
           </Command.Group>
         )}
         {matches.length === 0 && commands.length === 0 && (

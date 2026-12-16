@@ -1,36 +1,36 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { verifyEmail } from "../api/auth";
 import { errorMessage, errorStatus } from "../api/axios";
-import { AuthLayout, FormError } from "../components/AuthLayout";
+import { AuthLayout } from "../components/AuthLayout";
+import { FormError } from "../components/FormError";
 import { Button } from "../components/ui/Button";
 import { PasswordField } from "../components/ui/PasswordField";
+import { TextLink } from "../components/ui/TextLink";
+import { useAuthSite } from "../lib/authSite";
 import { setToken } from "../lib/token";
-
-const signInLink = (
-  <Link to="/login" className="font-medium text-link hover:underline">
-    Go to sign in
-  </Link>
-);
 
 /** Asks for the password, so nobody can finish an account that someone else made with their email. */
 export default function VerifyEmail() {
+  const { slug, isForge, pageTo, next } = useAuthSite();
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token");
   const [password, setPassword] = useState("");
   const queryClient = useQueryClient();
 
   const verify = useMutation({
-    mutationFn: () => verifyEmail(token!, password),
+    mutationFn: () => verifyEmail(slug, token!, password),
     onSuccess: ({ access_token }) => {
+      if (!isForge) return window.location.assign(next);
       queryClient.clear(); // someone else may have been signed in here
       setToken(access_token);
     },
   });
   const status = errorStatus(verify.error);
+  const signInLink = <TextLink to={pageTo("login")}>Go to sign in</TextLink>;
 
-  if (verify.isSuccess) return <Navigate to="/" replace />;
+  if (isForge && verify.isSuccess) return <Navigate to="/" replace />;
   if (status === 409) {
     return (
       <AuthLayout
@@ -62,9 +62,7 @@ export default function VerifyEmail() {
       footer={
         <div className="space-y-2">
           <p>
-            <Link to="/forgot-password" className="font-medium text-link hover:underline">
-              Forgot your password?
-            </Link>
+            <TextLink to={pageTo("forgot-password")}>Forgot your password?</TextLink>
           </p>
           <p>Didn't sign up? Close this page, and nothing happens.</p>
         </div>
@@ -85,7 +83,12 @@ export default function VerifyEmail() {
           error={status === 401 ? "That's not the password you signed up with." : undefined}
         />
         {verify.error && status !== 401 && <FormError>{errorMessage(verify.error)}</FormError>}
-        <Button type="submit" variant="primary" className="w-full md:h-9" loading={verify.isPending}>
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full md:h-9"
+          loading={verify.isPending || verify.isSuccess}
+        >
           Verify and sign in
         </Button>
       </form>

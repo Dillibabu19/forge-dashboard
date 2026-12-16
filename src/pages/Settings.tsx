@@ -1,38 +1,45 @@
 import { useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorMessage } from "../api/axios";
-import { getTenant, renameTenant, rotateApiKey } from "../api/tenant";
+import { deleteTenant, getMyTenants, getTenant, rotateApiKey, updateTenant } from "../api/tenant";
 import type { Tenant } from "../api/types";
+import { CodeTabs } from "../components/CodeTabs";
+import { FormError } from "../components/FormError";
 import { Page, Section } from "../components/Page";
+import { TenantLogo } from "../components/TenantLogo";
 import { Button } from "../components/ui/Button";
 import { CopyButton } from "../components/ui/CopyButton";
-import { ConfirmDialog, Dialog } from "../components/ui/Dialog";
+import { ConfirmDialog, SecretDialog } from "../components/ui/Dialog";
 import { Field } from "../components/ui/Field";
-import { Segmented } from "../components/ui/Segmented";
 import { LoadError, Skeleton } from "../components/ui/States";
 import { API_URL } from "../lib/config";
 import { formatDate } from "../lib/format";
+import { useTenant } from "../lib/hooks";
 
 export default function Settings() {
-  const tenant = useQuery({ queryKey: ["tenant"], queryFn: getTenant });
+  const { slug, role } = useTenant();
+  const tenant = useQuery({ queryKey: [slug, "tenant"], queryFn: () => getTenant(slug) });
 
   return (
     <Page title="Settings">
       {tenant.data ? (
         <>
-          <Section title="General">
+          <Section title="General" description="People see the name and logo on the sign-in page.">
             <GeneralForm tenant={tenant.data} />
           </Section>
           <Section
             title="API key"
-            description="Lets your own server read and manage this tenant's users. It can't change admins. Keep it out of browsers and mobile apps."
+            description="Lets your own server read and manage this tenant's users. Keep it out of browsers and mobile apps."
           >
             <ApiKey tenant={tenant.data} />
           </Section>
-          <Section title="Connect your app" description="The requests your app or server sends to Forge.">
-            <Snippets slug={tenant.data.slug} />
-          </Section>
+          {role === "owner" && (
+            <Section title="Delete this tenant">
+              <DeleteTenant tenant={tenant.data} />
+            </Section>
+          )}
         </>
       ) : tenant.error ? (
         <LoadError error={tenant.error} retry={() => tenant.refetch()} />
@@ -40,7 +47,7 @@ export default function Settings() {
         <div className="space-y-8">
           <Skeleton className="h-40" />
           <Skeleton className="h-20" />
-          <Skeleton className="h-48" />
+          <Skeleton className="h-20" />
         </div>
       )}
     </Page>
@@ -49,56 +56,82 @@ export default function Settings() {
 
 function GeneralForm({ tenant }: { tenant: Tenant }) {
   const queryClient = useQueryClient();
-  const [newName, setNewName] = useState<string>(); // unset until edited, so a rename made elsewhere shows up
+  // Unset until edited, so a change made elsewhere shows up.
+  const [newName, setNewName] = useState<string>();
+  const [newLogo, setNewLogo] = useState<string>();
   const name = newName ?? tenant.name ?? "";
+  const logo = newLogo ?? tenant.logo_url ?? "";
   const form = useRef<HTMLFormElement>(null);
 
-  const rename = useMutation({
-    mutationFn: () => renameTenant(name.trim()),
+  const changes = {
+    ...(name.trim() !== (tenant.name ?? "") && { name: name.trim() }),
+    ...(logo.trim() !== (tenant.logo_url ?? "") && { logo_url: logo.trim() || null }),
+  };
+
+  const update = useMutation({
+    mutationFn: () => updateTenant(tenant.slug, changes),
     onSuccess: (updated) => {
-      queryClient.setQueryData(["tenant"], updated);
+      queryClient.setQueryData([tenant.slug, "tenant"], updated);
       setNewName(undefined);
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      toast("Name saved");
+      setNewLogo(undefined);
+      queryClient.invalidateQueries({ queryKey: ["my-tenants"] });
+      toast("Changes saved");
     },
     onError: (error) => {
-      if (!form.current) toast.error("The new name wasn't saved", { description: errorMessage(error) });
+      if (!form.current) toast.error("Your changes weren't saved", { description: errorMessage(error) });
     },
   });
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    rename.mutate();
+    update.mutate();
   };
 
   return (
     <form ref={form} onSubmit={submit} className="max-w-md space-y-5">
       <Field
         label="Name"
-        maxLength={255}
+        required
+        maxLength={80}
         value={name}
         onChange={(event) => {
-          const { value } = event.target;
-          setNewName(value === tenant.name ? undefined : value);
-          rename.reset();
+          setNewName(event.target.value);
+          update.reset();
         }}
-        error={rename.error ? errorMessage(rename.error) : undefined}
       />
+      <div className="flex items-start gap-3">
+        <Field
+          label="Logo address"
+          className="flex-1"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="https://shop.example.com/logo.png"
+          value={logo}
+          onChange={(event) => {
+            setNewLogo(event.target.value);
+            update.reset();
+          }}
+          hint="A square image. Without one, we show the first letter of the name."
+        />
+        <TenantLogo name={name || tenant.slug} url={logo.trim() || null} className="mt-[26px] size-9 text-base" />
+      </div>
       <div>
         <div className="mb-1.5 font-medium">Slug</div>
         <div className="flex items-center gap-1">
           <code className="truncate font-mono text-xs text-ink-2">{tenant.slug}</code>
           <CopyButton value={tenant.slug} label="Copy slug" />
         </div>
-        <p className="mt-1 text-ink-3">Your app sends this when people sign up and sign in. It can't be changed.</p>
+        <p className="mt-1 text-ink-3">Part of the address of your sign-in page. It can't be changed.</p>
       </div>
+      {update.error && <FormError>{errorMessage(update.error)}</FormError>}
       <Button
         type="submit"
         variant="primary"
-        loading={rename.isPending}
-        disabled={!name.trim() || name.trim() === tenant.name}
+        loading={update.isPending}
+        disabled={!name.trim() || Object.keys(changes).length === 0}
       >
-        Save name
+        Save changes
       </Button>
     </form>
   );
@@ -110,9 +143,9 @@ function ApiKey({ tenant }: { tenant: Tenant }) {
   const [newKey, setNewKey] = useState<string | null>(null);
 
   const rotate = useMutation({
-    mutationFn: rotateApiKey,
+    mutationFn: () => rotateApiKey(tenant.slug),
     onSuccess: ({ api_key, tenant: updated }) => {
-      queryClient.setQueryData(["tenant"], updated);
+      queryClient.setQueryData([tenant.slug, "tenant"], updated);
       setConfirming(false);
       setNewKey(api_key);
     },
@@ -121,7 +154,7 @@ function ApiKey({ tenant }: { tenant: Tenant }) {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-line px-4 py-3">
+      <div className="mb-4 flex items-center justify-between gap-4 rounded-lg border border-line px-4 py-3">
         {tenant.has_api_key ? (
           <div className="min-w-0">
             {/* Keys made before the last characters were stored have no hint. */}
@@ -135,16 +168,25 @@ function ApiKey({ tenant }: { tenant: Tenant }) {
             </div>
           </div>
         ) : (
-          <div className="text-ink-2">This tenant has no key yet.</div>
+          <div className="text-ink-2">No key yet. Signing people in works without one.</div>
         )}
         {tenant.has_api_key ? (
           <Button onClick={() => setConfirming(true)}>Replace key</Button>
         ) : (
-          <Button variant="primary" loading={rotate.isPending} onClick={() => rotate.mutate()}>
+          <Button loading={rotate.isPending} onClick={() => rotate.mutate()}>
             Create key
           </Button>
         )}
       </div>
+      <CodeTabs
+        label="Example"
+        tabs={[
+          {
+            label: "List active users",
+            code: `curl "${API_URL}/user/?status=active&limit=25" \\\n  -H "X-API-Key: $FORGE_API_KEY"`,
+          },
+        ]}
+      />
 
       <ConfirmDialog
         open={confirming}
@@ -155,57 +197,56 @@ function ApiKey({ tenant }: { tenant: Tenant }) {
         pending={rotate.isPending}
         onConfirm={() => rotate.mutate()}
       />
-      <Dialog
-        sticky
-        open={newKey !== null}
-        onOpenChange={(open) => !open && setNewKey(null)}
-        title="Copy your new key"
-        description="This is the only time it is shown. Store it where you keep your other secrets."
-      >
-        <div className="mt-4 flex items-center gap-1 rounded-md border border-line bg-panel py-1 pl-3 pr-1">
-          <code className="min-w-0 flex-1 break-all font-mono text-xs">{newKey}</code>
-          <CopyButton value={newKey ?? ""} label="Copy key" />
-        </div>
-        <div className="mt-5 flex justify-end">
-          <Button variant="primary" onClick={() => setNewKey(null)}>
-            I've stored it
-          </Button>
-        </div>
-      </Dialog>
+      <SecretDialog title="Copy your new key" secret={newKey} onClose={() => setNewKey(null)} />
     </>
   );
 }
 
-type Snippet = "signup" | "login" | "users";
+function DeleteTenant({ tenant }: { tenant: Tenant }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [confirming, setConfirming] = useState(false);
+  const name = tenant.name ?? tenant.slug;
 
-const SNIPPETS: { value: Snippet; label: string }[] = [
-  { value: "signup", label: "Sign up" },
-  { value: "login", label: "Sign in" },
-  { value: "users", label: "List users" },
-];
-
-function Snippets({ slug }: { slug: string }) {
-  const [shown, setShown] = useState<Snippet>("signup");
-  const authRequest = (path: string) =>
-    `curl ${API_URL}/auth/${path} \\
-  -H "X-Tenant-Slug: ${slug}" \\
-  -H "Content-Type: application/json" \\
-  -d '{"email": "person@example.com", "password": "their-password"}'`;
-
-  const code: Record<Snippet, string> = {
-    signup: authRequest("signup"),
-    login: authRequest("login"),
-    users: `curl "${API_URL}/user/?status=active&limit=25" \\
-  -H "X-API-Key: $FORGE_API_KEY"`,
-  };
+  const remove = useMutation({
+    mutationFn: (password: string) => deleteTenant(tenant.slug, password),
+    onSuccess: async () => {
+      // Off this page first, because it stops existing once the list is loaded again.
+      navigate("/account", { replace: true });
+      toast(`${name} was deleted`);
+      await queryClient.fetchQuery({ queryKey: ["my-tenants"], queryFn: getMyTenants, staleTime: 0 });
+      queryClient.removeQueries({ queryKey: [tenant.slug] });
+      navigate("/", { replace: true });
+    },
+  });
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line">
-      <div className="flex items-center justify-between gap-2 border-b border-line p-1.5">
-        <Segmented label="Example" value={shown} options={SNIPPETS} onChange={setShown} />
-        <CopyButton value={code[shown]} label="Copy example" />
-      </div>
-      <pre className="min-h-28 overflow-x-auto bg-panel p-4 font-mono text-xs leading-5">{code[shown]}</pre>
+    <div className="flex items-center justify-between gap-4 rounded-lg border border-line px-4 py-3">
+      <p className="text-ink-2">
+        Removes everyone who signed up, their sessions, the keys and the team. Nobody can sign in to your app
+        any more.
+      </p>
+      <Button
+        variant="danger-quiet"
+        onClick={() => {
+          remove.reset();
+          setConfirming(true);
+        }}
+      >
+        Delete tenant
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Delete ${name}?`}
+        description="Everyone who signed up to your app loses their account. This can't be undone."
+        action="Delete tenant"
+        typeToConfirm={tenant.slug}
+        askPassword
+        pending={remove.isPending}
+        error={remove.error}
+        onConfirm={(password) => remove.mutate(password)}
+      />
     </div>
   );
 }

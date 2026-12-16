@@ -1,29 +1,37 @@
-import { api } from "./axios";
-import type { Me, Session } from "./types";
+import { api, forTenant, publicApi } from "./axios";
+import type { Me, PublicTenant, Session } from "./types";
 
-export const login = async (email: string, password: string) =>
-  (await api.post<{ access_token: string }>("/auth/login", { email, password })).data;
+// The sign-in pages. They work for Forge itself and for any tenant.
 
-export const signup = (email: string, password: string) =>
-  api.post("/auth/signup", { email, password });
+export const getPublicTenant = async (tenant: string) =>
+  (await publicApi.get<PublicTenant>("/auth/tenant", forTenant(tenant))).data;
 
-export const resendVerification = (email: string) =>
-  api.post("/auth/resend-email-verification", { email });
+export const login = async (tenant: string, email: string, password: string) =>
+  (await publicApi.post<{ access_token: string }>("/auth/login", { email, password }, forTenant(tenant))).data;
 
-export const verifyEmail = async (token: string, password: string) =>
-  (await api.post<{ access_token: string }>("/auth/verify-email", { token, password })).data;
+export const signup = (tenant: string, email: string, password: string) =>
+  publicApi.post("/auth/signup", { email, password }, forTenant(tenant));
 
-export const forgotPassword = (email: string) => api.post("/auth/forgot-password", { email });
+export const resendVerification = (tenant: string, email: string) =>
+  publicApi.post("/auth/resend-email-verification", { email }, forTenant(tenant));
 
-export const resetPassword = (token: string, password: string) =>
-  api.post("/auth/reset-password", { token, password });
+export const verifyEmail = async (tenant: string, token: string, password: string) =>
+  (await publicApi.post<{ access_token: string }>("/auth/verify-email", { token, password }, forTenant(tenant))).data;
+
+export const forgotPassword = (tenant: string, email: string) =>
+  publicApi.post("/auth/forgot-password", { email }, forTenant(tenant));
+
+export const resetPassword = (tenant: string, token: string, password: string) =>
+  publicApi.post("/auth/reset-password", { token, password }, forTenant(tenant));
+
+// The signed-in Forge account.
+
+export const getMe = async () => (await api.get<Me>("/me")).data;
 
 export const changePassword = (current_password: string, new_password: string) =>
   api.post("/auth/change-password", { current_password, new_password });
 
 export const logoutEverywhere = () => api.post("/auth/logout/all");
-
-export const getMe = async () => (await api.get<Me>("/me")).data;
 
 export const getMySessions = async () => (await api.get<Session[]>("/auth/sessions")).data;
 

@@ -17,7 +17,7 @@ export function Select({ label, value, options, onChange, disabled, className }:
       <Radix.Trigger
         aria-label={label}
         className={clsx(
-          "inline-flex h-9 items-center justify-between gap-2 whitespace-nowrap rounded-md border border-line-strong bg-raised pl-3 pr-2 transition-colors hover:bg-hover md:h-8",
+          "inline-flex h-9 items-center justify-between gap-2 whitespace-nowrap rounded-md border border-control bg-raised pl-3 pr-2 transition-colors hover:bg-hover md:h-8",
           "disabled:cursor-not-allowed disabled:bg-panel disabled:text-ink-3",
           className,
         )}

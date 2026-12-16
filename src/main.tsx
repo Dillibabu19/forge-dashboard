@@ -7,6 +7,7 @@ import "@fontsource-variable/geist-mono";
 import "./index.css";
 import { errorStatus } from "./api/axios";
 import App from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,9 +21,11 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ErrorBoundary>
     <Toaster
       position="bottom-right"
       style={{ fontFamily: "inherit" }}

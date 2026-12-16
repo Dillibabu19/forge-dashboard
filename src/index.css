@@ -11,6 +11,7 @@
     --hover: #f2f2f3;
     --line: #e9e9eb;
     --line-strong: #d3d3d8;
+    --control: #8e8e96; /* edges of inputs, 3:1 against every surface */
     --ink: #18181b;
     --ink-2: #52525b;
     --ink-3: #6e6e77;
@@ -35,6 +36,7 @@
     --hover: #232327;
     --line: #27272b;
     --line-strong: #3d3d44;
+    --control: #6b6b75;
     --ink: #ededef;
     --ink-2: #a9a9b2;
     --ink-3: #8b8b95;

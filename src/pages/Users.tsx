@@ -12,9 +12,10 @@ import { Segmented } from "../components/ui/Segmented";
 import { Select } from "../components/ui/Select";
 import { LoadError, Message, Skeleton } from "../components/ui/States";
 import { Status } from "../components/ui/Status";
+import { TextLink } from "../components/ui/TextLink";
 import { Time } from "../components/ui/Time";
 import { capitalize, formatDate, formatNumber, plural } from "../lib/format";
-import { useRoles } from "../lib/hooks";
+import { useRoles, useTenant } from "../lib/hooks";
 
 const PAGE_SIZE = 25;
 
@@ -65,6 +66,7 @@ function useUserFilters() {
 }
 
 export default function Users() {
+  const { slug } = useTenant();
   const { filters, update } = useUserFilters();
   const roles = useRoles();
 
@@ -78,8 +80,8 @@ export default function Users() {
     offset: (filters.page - 1) * PAGE_SIZE,
   };
   const users = useQuery({
-    queryKey: ["users", "list", query],
-    queryFn: ({ signal }) => getUsers(query, signal),
+    queryKey: [slug, "users", "list", query],
+    queryFn: ({ signal }) => getUsers(slug, query, signal),
     placeholderData: keepPreviousData,
   });
 
@@ -89,7 +91,7 @@ export default function Users() {
     <>
       {label}
       {count !== undefined && (
-        <span className="ml-1.5 font-normal tabular-nums text-ink-3">{formatNumber(count)}</span>
+        <span className="ml-1.5 font-normal tabular-nums text-ink-3 group-data-[state=on]:text-ink-2">{formatNumber(count)}</span>
       )}
     </>
   );
@@ -189,7 +191,9 @@ export default function Users() {
                 Try a different search, status or role.
               </Message>
             ) : (
-              <Message title="No users yet">People appear here as soon as they sign up.</Message>
+              <Message title="No users yet" action={<TextLink to={`/t/${slug}/app`}>Connect your app</TextLink>}>
+                People appear here as soon as they sign up.
+              </Message>
             ))}
 
           {users.data && users.data.items.length > 0 && (
@@ -207,7 +211,7 @@ export default function Users() {
 
 function UserRow({ user }: { user: User }) {
   const navigate = useNavigate();
-  const path = `/users/${user.id}`;
+  const path = `/t/${useTenant().slug}/users/${user.id}`;
 
   // The link only fills its own cell, because Safari doesn't keep it inside a row.
   const openRow = (event: MouseEvent<HTMLTableRowElement>) => {
@@ -270,17 +274,6 @@ function SearchBox({ applied, onSearch }: { applied: string; onSearch: (value: s
     onSearch("");
   };
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const typing = (event.target as HTMLElement).closest("input, textarea, [role=dialog]");
-      if (event.key !== "/" || typing) return;
-      event.preventDefault();
-      input.current?.focus();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   return (
     <div className="relative w-full sm:w-64">
       <Search
@@ -299,7 +292,7 @@ function SearchBox({ applied, onSearch }: { applied: string; onSearch: (value: s
         spellCheck={false}
         className={clsx(inputClass, "pl-8 pr-8 md:h-8")}
       />
-      {value ? (
+      {value && (
         <button
           type="button"
           aria-label="Clear search"
@@ -311,10 +304,6 @@ function SearchBox({ applied, onSearch }: { applied: string; onSearch: (value: s
         >
           <X className="size-3.5" aria-hidden />
         </button>
-      ) : (
-        <kbd className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 font-sans text-xs text-ink-3 md:block">
-          /
-        </kbd>
       )}
     </div>
   );

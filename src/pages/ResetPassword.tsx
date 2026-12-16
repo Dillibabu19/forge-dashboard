@@ -1,21 +1,27 @@
 import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { resetPassword } from "../api/auth";
 import { errorMessage, errorStatus } from "../api/axios";
-import { AuthLayout, FormError } from "../components/AuthLayout";
+import { AuthLayout } from "../components/AuthLayout";
+import { FormError } from "../components/FormError";
 import { NewPasswordField } from "../components/NewPasswordField";
 import { Button } from "../components/ui/Button";
+import { TextLink } from "../components/ui/TextLink";
+import { useAuthSite } from "../lib/authSite";
 import { setToken } from "../lib/token";
 
 export default function ResetPassword() {
+  const { slug, isForge, pageTo } = useAuthSite();
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token");
   const [password, setPassword] = useState("");
 
   const reset = useMutation({
-    mutationFn: () => resetPassword(token!, password),
-    onSuccess: () => setToken(null), // the reset signed out every device, this one included
+    mutationFn: () => resetPassword(slug, token!, password),
+    onSuccess: () => {
+      if (isForge) setToken(null); // the reset signed out every device, this one included
+    },
   });
 
   if (reset.isSuccess) {
@@ -23,11 +29,7 @@ export default function ResetPassword() {
       <AuthLayout
         title="Your password is changed"
         description="You were signed out on every device. Sign in with the new password."
-        footer={
-          <Link to="/login" className="font-medium text-link hover:underline">
-            Go to sign in
-          </Link>
-        }
+        footer={<TextLink to={pageTo("login")}>Go to sign in</TextLink>}
       />
     );
   }
@@ -36,11 +38,7 @@ export default function ResetPassword() {
       <AuthLayout
         title="This link doesn't work"
         description="It may have expired or been used already."
-        footer={
-          <Link to="/forgot-password" className="font-medium text-link hover:underline">
-            Get a new link
-          </Link>
-        }
+        footer={<TextLink to={pageTo("forgot-password")}>Get a new link</TextLink>}
       />
     );
   }

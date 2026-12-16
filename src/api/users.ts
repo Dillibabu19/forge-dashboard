@@ -1,5 +1,7 @@
-import { api } from "./axios";
+import { api, forTenant } from "./axios";
 import type { Role, Session, User, UserList, UserStatus } from "./types";
+
+// The people who sign up to a tenant's app.
 
 export type UserSort = "email" | "created_at" | "last_active_at";
 
@@ -17,26 +19,26 @@ export interface UserUpdate {
   email?: string;
   role_id?: string;
   is_active?: boolean;
-  /** Your own. Needed to make someone an admin or to change an admin's email. */
-  current_password?: string;
 }
 
-export const getUsers = async (params: UserQuery, signal?: AbortSignal) =>
-  (await api.get<UserList>("/user/", { params, signal })).data;
+export const getUsers = async (tenant: string, params: UserQuery, signal?: AbortSignal) =>
+  (await api.get<UserList>("/user/", { params, signal, ...forTenant(tenant) })).data;
 
-export const getUser = async (id: string) => (await api.get<User>(`/user/${id}`)).data;
+export const getUser = async (tenant: string, id: string) =>
+  (await api.get<User>(`/user/${id}`, forTenant(tenant))).data;
 
-export const updateUser = async (id: string, payload: UserUpdate) =>
-  (await api.put<User>(`/user/${id}`, payload)).data;
+export const updateUser = async (tenant: string, id: string, payload: UserUpdate) =>
+  (await api.put<User>(`/user/${id}`, payload, forTenant(tenant))).data;
 
-export const deleteUser = (id: string) => api.delete(`/user/${id}`);
+export const deleteUser = (tenant: string, id: string) => api.delete(`/user/${id}`, forTenant(tenant));
 
-export const getUserSessions = async (id: string) =>
-  (await api.get<Session[]>(`/user/${id}/sessions`)).data;
+export const getUserSessions = async (tenant: string, id: string) =>
+  (await api.get<Session[]>(`/user/${id}/sessions`, forTenant(tenant))).data;
 
-export const revokeUserSession = (id: string, sessionId: string) =>
-  api.delete(`/user/${id}/sessions/${sessionId}`);
+export const revokeUserSession = (tenant: string, id: string, sessionId: string) =>
+  api.delete(`/user/${id}/sessions/${sessionId}`, forTenant(tenant));
 
-export const revokeUserSessions = (id: string) => api.delete(`/user/${id}/sessions`);
+export const revokeUserSessions = (tenant: string, id: string) =>
+  api.delete(`/user/${id}/sessions`, forTenant(tenant));
 
-export const getRoles = async () => (await api.get<Role[]>("/role/")).data;
+export const getRoles = async (tenant: string) => (await api.get<Role[]>("/role/", forTenant(tenant))).data;

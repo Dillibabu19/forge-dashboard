@@ -24,7 +24,8 @@ export function Page({ title, parent, actions, children }: Props) {
               <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
             </>
           )}
-          <h1 className="truncate font-semibold" title={title}>
+          {/* Focusable by code: focus lands here when a dialog closes and its button is gone. */}
+          <h1 className="truncate font-semibold focus:outline-none" title={title} tabIndex={-1}>
             {title}
           </h1>
         </div>

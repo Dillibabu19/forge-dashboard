@@ -24,17 +24,19 @@ export function Button({
   icon = false,
   type = "button",
   className,
-  disabled,
+  onClick,
   children,
   ...props
 }: Props) {
   return (
     <button
       type={type}
-      disabled={disabled || loading}
+      // Not `disabled`, which would drop the keyboard focus while something loads.
+      aria-disabled={loading || undefined}
+      onClick={loading ? (event) => event.preventDefault() : onClick}
       className={clsx(
         "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors md:h-8",
-        "disabled:cursor-not-allowed disabled:opacity-50",
+        "disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-progress aria-disabled:opacity-50",
         icon ? "w-9 md:w-8" : "px-3",
         VARIANTS[variant],
         className,

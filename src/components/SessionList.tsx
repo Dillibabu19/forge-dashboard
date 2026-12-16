@@ -35,6 +35,7 @@ export function SessionList({ sessions, pendingId, onRevoke }: Props) {
               variant="ghost"
               loading={pendingId === session.id}
               onClick={() => onRevoke(session.id)}
+              aria-label={`Sign out ${describeDevice(session.user_agent)}, ${session.ip_address}`}
             >
               Sign out
             </Button>

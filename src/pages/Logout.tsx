@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { errorMessage, signOut } from "../api/axios";
 import { AuthLayout } from "../components/AuthLayout";
 import { Button } from "../components/ui/Button";
+import { TextLink } from "../components/ui/TextLink";
 
 /**
  * A route of its own, outside the signed-in pages. Those send people back to where they
@@ -11,10 +12,11 @@ import { Button } from "../components/ui/Button";
  */
 export default function Logout() {
   const navigate = useNavigate();
+  const nextAccount = useLocation().state as { email?: string } | null;
   const [error, setError] = useState<unknown>(null);
   const { mutate, isPending } = useMutation({
     mutationFn: signOut,
-    onSuccess: () => navigate("/login", { replace: true }),
+    onSuccess: () => navigate("/login", { replace: true, state: nextAccount }),
     onError: setError,
   });
 
@@ -25,11 +27,7 @@ export default function Logout() {
     <AuthLayout
       title="We couldn't sign you out"
       description={`${errorMessage(error)} You're still signed in on this device.`}
-      footer={
-        <Link to="/" className="font-medium text-link hover:underline">
-          Back to the dashboard
-        </Link>
-      }
+      footer={<TextLink to="/">Back to the dashboard</TextLink>}
     >
       <Button variant="primary" onClick={() => mutate()} loading={isPending}>
         Try again

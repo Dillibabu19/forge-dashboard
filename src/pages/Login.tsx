@@ -1,33 +1,46 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { login, resendVerification } from "../api/auth";
 import { errorMessage } from "../api/axios";
-import { AuthLayout, FormError } from "../components/AuthLayout";
+import { AuthLayout } from "../components/AuthLayout";
+import { FormError } from "../components/FormError";
 import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
 import { PasswordField } from "../components/ui/PasswordField";
-import { TENANT_SLUG } from "../lib/config";
+import { TextLink } from "../components/ui/TextLink";
+import { useAuthSite } from "../lib/authSite";
+import { useMe } from "../lib/hooks";
 import { setToken, useToken } from "../lib/token";
 
 export default function Login() {
+  const { slug, name, isForge, pageTo, next } = useAuthSite();
   const token = useToken();
+  const { data: me } = useMe();
+  const [params] = useSearchParams();
   const state = useLocation().state as { from?: string; email?: string } | null;
-  const [email, setEmail] = useState(state?.email ?? "");
+  const invited = params.get("email"); // a link in an invitation names the account it is for
+  const [email, setEmail] = useState(state?.email ?? invited ?? "");
   const [password, setPassword] = useState("");
 
   const signIn = useMutation({
-    mutationFn: () => login(email, password),
-    onSuccess: ({ access_token }) => setToken(access_token),
+    mutationFn: () => login(slug, email, password),
+    onSuccess: ({ access_token }) => {
+      if (isForge) setToken(access_token);
+      else window.location.assign(next); // the cookie is what counts. The app gets tokens of its own.
+    },
   });
 
-  // Drops what the last user loaded, also when they signed out in another tab.
+  // Drops what the last account loaded, also when it signed out in another tab.
   const queryClient = useQueryClient();
   useEffect(() => {
-    if (!token) queryClient.clear();
-  }, [token, queryClient]);
+    if (isForge && !token) queryClient.clear();
+  }, [isForge, token, queryClient]);
 
-  if (token) return <Navigate to={state?.from ?? "/"} replace />;
+  if (isForge && token) {
+    if (!invited || me?.email === invited) return <Navigate to={state?.from ?? "/"} replace />;
+    return me ? <OtherAccount email={me.email} invited={invited} /> : null;
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -38,28 +51,19 @@ export default function Login() {
 
   return (
     <AuthLayout
-      title="Sign in to Forge"
-      description={
-        <>
-          Tenant <span className="font-medium text-ink">{TENANT_SLUG}</span>
-        </>
-      }
+      title={`Sign in to ${name}`}
       footer={
         <div className="space-y-2">
           <p>
-            <Link
-              to="/forgot-password"
-              state={{ email }}
-              className="font-medium text-link hover:underline"
-            >
+            <TextLink to={pageTo("forgot-password")} state={{ email }}>
               Forgot your password?
-            </Link>
+            </TextLink>
           </p>
           <p>
             No account yet?{" "}
-            <Link to="/signup" className="font-medium text-link hover:underline">
+            <TextLink to={pageTo("signup")} state={{ email }}>
               Create one
-            </Link>
+            </TextLink>
           </p>
         </div>
       }
@@ -71,7 +75,7 @@ export default function Login() {
           name="email"
           autoComplete="username"
           required
-          autoFocus
+          autoFocus={!email}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
@@ -80,11 +84,12 @@ export default function Login() {
           name="password"
           autoComplete="current-password"
           required
+          autoFocus={Boolean(email)}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
         {message === "Email not verified" ? (
-          <ResendLink email={email} />
+          <ResendLink slug={slug} email={email} />
         ) : (
           message && (
             <FormError>
@@ -92,7 +97,13 @@ export default function Login() {
             </FormError>
           )
         )}
-        <Button type="submit" variant="primary" className="w-full md:h-9" loading={signIn.isPending}>
+        {/* Stays busy after a success, while the browser leaves for the app. */}
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full md:h-9"
+          loading={signIn.isPending || signIn.isSuccess}
+        >
           Sign in
         </Button>
       </form>
@@ -100,8 +111,8 @@ export default function Login() {
   );
 }
 
-function ResendLink({ email }: { email: string }) {
-  const resend = useMutation({ mutationFn: () => resendVerification(email) });
+function ResendLink({ slug, email }: { slug: string; email: string }) {
+  const resend = useMutation({ mutationFn: () => resendVerification(slug, email) });
   return (
     <div role="alert" className="rounded-md border border-line-strong bg-panel px-3 py-2.5">
       {resend.isSuccess ? (
@@ -121,5 +132,31 @@ function ResendLink({ email }: { email: string }) {
         </>
       )}
     </div>
+  );
+}
+
+function OtherAccount({ email, invited }: { email: string; invited: string }) {
+  return (
+    <AuthLayout
+      title="This invitation is for another account"
+      description={
+        <>
+          It was sent to <span className="font-medium text-ink">{invited}</span>, and you're signed in as{" "}
+          <span className="font-medium text-ink">{email}</span>.
+        </>
+      }
+      footer={
+        <div className="space-y-2">
+          <p>
+            <TextLink to="/logout" state={{ email: invited }}>
+              Use the other account
+            </TextLink>
+          </p>
+          <p>
+            <TextLink to="/">Stay signed in</TextLink>
+          </p>
+        </div>
+      }
+    />
   );
 }

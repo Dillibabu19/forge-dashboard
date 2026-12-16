@@ -19,26 +19,24 @@ import { Button } from "../components/ui/Button";
 import { CopyButton } from "../components/ui/CopyButton";
 import { ConfirmDialog } from "../components/ui/Dialog";
 import { Field } from "../components/ui/Field";
-import { PasswordField } from "../components/ui/PasswordField";
 import { Select } from "../components/ui/Select";
 import { LoadError, Message, Skeleton } from "../components/ui/States";
 import { Status } from "../components/ui/Status";
 import { Time } from "../components/ui/Time";
 import { capitalize, formatDate } from "../lib/format";
-import { useMe, useRoles } from "../lib/hooks";
-
-const PARENT = { label: "Users", to: "/users" };
+import { useRoles, useTenant } from "../lib/hooks";
 
 export default function UserDetail() {
+  const { slug } = useTenant();
   const { id } = useParams() as { id: string };
-  const user = useQuery({ queryKey: ["users", id], queryFn: () => getUser(id) });
+  const user = useQuery({ queryKey: [slug, "users", id], queryFn: () => getUser(slug, id) });
 
   if (user.data) return <Details key={id} user={user.data} />;
 
   // The API answers 422 when the address doesn't hold a valid id at all.
   const missing = [404, 422].includes(errorStatus(user.error) ?? 0);
   return (
-    <Page title={missing ? "Not found" : "User"} parent={PARENT}>
+    <Page title={missing ? "Not found" : "User"} parent={{ label: "Users", to: `/t/${slug}/users` }}>
       {missing ? (
         <Message title="This user doesn't exist">They may have been deleted.</Message>
       ) : user.error ? (
@@ -55,9 +53,9 @@ export default function UserDetail() {
 }
 
 function Details({ user }: { user: User }) {
-  const isSelf = useMe().data?.id === user.id;
+  const { slug } = useTenant();
   return (
-    <Page title={user.email ?? "No email"} parent={PARENT}>
+    <Page title={user.email ?? "No email"} parent={{ label: "Users", to: `/t/${slug}/users` }}>
       <dl className="grid grid-cols-2 gap-y-5 border-t border-line py-4 md:grid-cols-4">
         <Fact label="Status">
           <Status value={user.status} />
@@ -76,7 +74,7 @@ function Details({ user }: { user: User }) {
       </dl>
 
       <Section title="Profile">
-        <ProfileForm user={user} isSelf={isSelf} />
+        <ProfileForm user={user} />
       </Section>
       <Section
         title="Devices"
@@ -85,13 +83,7 @@ function Details({ user }: { user: User }) {
         <Sessions userId={user.id} />
       </Section>
       <Section title="Access">
-        {isSelf ? (
-          <p className="text-ink-2">
-            This is your own account, so another admin has to suspend or delete it.
-          </p>
-        ) : (
-          <Access user={user} />
-        )}
+        <Access user={user} />
       </Section>
     </Page>
   );
@@ -113,31 +105,29 @@ interface Outcome {
 
 /** Saves a change and puts the API's answer on the page. Reports the outcome even after the page is left. */
 function useUpdateUser(id: string, outcome: Outcome) {
+  const { slug } = useTenant();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (changes: UserUpdate) => updateUser(id, changes),
+    mutationFn: (changes: UserUpdate) => updateUser(slug, id, changes),
     onError: (error) => {
       outcome.onError(error);
-      queryClient.invalidateQueries({ queryKey: ["users", id], exact: true }); // it may be out of date here
+      queryClient.invalidateQueries({ queryKey: [slug, "users", id], exact: true }); // it may be out of date here
     },
     onSuccess: (updated) => {
-      queryClient.setQueryData(["users", id], updated);
+      queryClient.setQueryData([slug, "users", id], updated);
       outcome.onSuccess(updated);
-      queryClient.invalidateQueries({ queryKey: ["users"] });
-      queryClient.invalidateQueries({ queryKey: ["overview"] });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
+      queryClient.invalidateQueries({ queryKey: [slug, "users"] });
+      queryClient.invalidateQueries({ queryKey: [slug, "overview"] });
     },
   });
 }
 
-function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
+function ProfileForm({ user }: { user: User }) {
   const roles = useRoles();
-  const { data: me } = useMe();
   const form = useRef<HTMLFormElement>(null);
   // Only what was edited here. Anything else could be out of date, and saving it would undo someone's change.
   const [newEmail, setNewEmail] = useState<string>();
   const [newRoleId, setNewRoleId] = useState<string>();
-  const [password, setPassword] = useState("");
   const email = newEmail ?? user.email ?? "";
   const roleId = newRoleId ?? user.role_id ?? "";
 
@@ -147,15 +137,10 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
   };
   const isChanged = Object.keys(changes).length > 0;
 
-  const isAdmin = user.role === "admin";
-  const newRole = roles.data?.find(({ id }) => id === changes.role_id)?.name;
-  const needsPassword = isAdmin ? changes.email !== undefined : newRole === "admin";
-
   const update = useUpdateUser(user.id, {
     onSuccess: () => {
       setNewEmail(undefined);
       setNewRoleId(undefined);
-      setPassword("");
       toast("Changes saved");
     },
     onError: (error) => {
@@ -163,12 +148,10 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
       toast.error(`The changes to ${user.email} weren't saved`, { description: errorMessage(error) });
     },
   });
-  const message = update.error ? errorMessage(update.error) : undefined;
-  const isPasswordWrong = message === "Current password is incorrect";
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    update.mutate({ ...changes, ...(needsPassword && { current_password: password }) });
+    update.mutate(changes);
   };
 
   return (
@@ -184,7 +167,7 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
           setNewEmail(value === user.email ? undefined : value);
           update.reset();
         }}
-        error={isPasswordWrong ? undefined : message}
+        error={update.error ? errorMessage(update.error) : undefined}
       />
       <div>
         <div className="mb-1.5 font-medium">Role</div>
@@ -196,7 +179,6 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
               setNewRoleId(value === user.role_id ? undefined : value);
               update.reset();
             }}
-            disabled={isSelf}
             className="w-full md:h-9"
             options={roles.data.map(({ id, name }) => ({ value: id, label: capitalize(name) }))}
           />
@@ -204,7 +186,7 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
           <Skeleton className="h-9" />
         )}
         <p className="mt-1.5 text-ink-3">
-          {isSelf ? "You can't change your own role." : "Admins can use this dashboard and manage every user."}
+          For your app to decide what they may do. It's in their token, and gives no access to this dashboard.
         </p>
       </div>
       <div>
@@ -214,24 +196,6 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
           <CopyButton value={user.id} label="Copy user ID" />
         </div>
       </div>
-      {needsPassword && (
-        <div>
-          {/* Keeps password managers from saving it for the user being edited. */}
-          <input type="text" autoComplete="username" value={me?.email ?? ""} readOnly hidden />
-          <PasswordField
-            label="Your password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              update.reset();
-            }}
-            error={isPasswordWrong ? "That's not your password." : undefined}
-            hint={isAdmin ? "Needed to change an admin's email." : "Needed to make someone an admin."}
-          />
-        </div>
-      )}
       <Button type="submit" variant="primary" disabled={!isChanged} loading={update.isPending}>
         Save changes
       </Button>
@@ -240,25 +204,26 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
 }
 
 function Sessions({ userId }: { userId: string }) {
+  const { slug } = useTenant();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
-  const queryKey = ["users", userId, "sessions"];
-  const sessions = useQuery({ queryKey, queryFn: () => getUserSessions(userId) });
+  const queryKey = [slug, "users", userId, "sessions"];
+  const sessions = useQuery({ queryKey, queryFn: () => getUserSessions(slug, userId) });
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey });
-    queryClient.invalidateQueries({ queryKey: ["overview"] });
+    queryClient.invalidateQueries({ queryKey: [slug, "overview"] });
   };
   const onError = (error: unknown) => toast.error(errorMessage(error));
 
   const revoke = useMutation({
-    mutationFn: (sessionId: string) => revokeUserSession(userId, sessionId),
+    mutationFn: (sessionId: string) => revokeUserSession(slug, userId, sessionId),
     onSuccess: () => toast("Device signed out"),
     onError,
     onSettled: refresh,
   });
   const revokeAll = useMutation({
-    mutationFn: () => revokeUserSessions(userId),
+    mutationFn: () => revokeUserSessions(slug, userId),
     onSuccess: () => {
       setConfirming(false);
       toast("All devices signed out");
@@ -300,6 +265,7 @@ function Sessions({ userId }: { userId: string }) {
 }
 
 function Access({ user }: { user: User }) {
+  const { slug } = useTenant();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<"suspend" | "delete" | null>(null);
@@ -316,13 +282,13 @@ function Access({ user }: { user: User }) {
   const setActive = (is_active: boolean) => update.mutate({ is_active });
 
   const remove = useMutation({
-    mutationFn: () => deleteUser(user.id),
+    mutationFn: () => deleteUser(slug, user.id),
     onSuccess: () => {
-      navigate("/users", { replace: true });
+      navigate(`/t/${slug}/users`, { replace: true });
       toast(`${user.email} was deleted`);
-      queryClient.removeQueries({ queryKey: ["users", user.id] });
-      queryClient.invalidateQueries({ queryKey: ["users"] });
-      queryClient.invalidateQueries({ queryKey: ["overview"] });
+      queryClient.removeQueries({ queryKey: [slug, "users", user.id] });
+      queryClient.invalidateQueries({ queryKey: [slug, "users"] });
+      queryClient.invalidateQueries({ queryKey: [slug, "overview"] });
     },
     onError: (error) =>
       toast.error(`${user.email} wasn't deleted`, { description: errorMessage(error) }),
@@ -361,7 +327,7 @@ function Access({ user }: { user: User }) {
           title="Suspend"
           description={
             user.status === "active"
-              ? "Blocks sign-in and ends their access now. You can undo this."
+              ? "Blocks sign-in, and ends their access to your app within 15 minutes. You can undo this."
               : "Stops them from verifying their email and signing in. You can undo this."
           }
           button={<Button onClick={() => setDialog("suspend")}>Suspend</Button>}

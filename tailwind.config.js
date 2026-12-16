@@ -12,6 +12,7 @@ export default {
         hover: "var(--hover)",
         line: "var(--line)",
         "line-strong": "var(--line-strong)",
+        control: "var(--control)",
         ink: "var(--ink)",
         "ink-2": "var(--ink-2)",
         "ink-3": "var(--ink-3)",

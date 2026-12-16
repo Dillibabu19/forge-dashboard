@@ -1,23 +1,27 @@
 import { useState, type FormEvent } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { forgotPassword } from "../api/auth";
 import { errorMessage } from "../api/axios";
-import { AuthLayout, FormError } from "../components/AuthLayout";
+import { AuthLayout } from "../components/AuthLayout";
 import { CheckEmail } from "../components/CheckEmail";
+import { FormError } from "../components/FormError";
 import { Button } from "../components/ui/Button";
 import { Field } from "../components/ui/Field";
+import { TextLink } from "../components/ui/TextLink";
+import { useAuthSite } from "../lib/authSite";
 
 export default function ForgotPassword() {
+  const { slug, pageTo } = useAuthSite();
   const state = useLocation().state as { email?: string } | null;
   const [email, setEmail] = useState(state?.email ?? "");
-  const request = useMutation({ mutationFn: () => forgotPassword(email) });
+  const request = useMutation({ mutationFn: () => forgotPassword(slug, email) });
 
   if (request.isSuccess) {
     return (
       <CheckEmail
         email={email}
-        send={forgotPassword}
+        send={() => forgotPassword(slug, email)}
         description={
           <>
             If <span className="font-medium text-ink">{email}</span> has an account, we sent a
@@ -38,9 +42,9 @@ export default function ForgotPassword() {
       title="Reset your password"
       description="We'll email you a link to choose a new one."
       footer={
-        <Link to="/login" state={{ email }} className="font-medium text-link hover:underline">
+        <TextLink to={pageTo("login")} state={{ email }}>
           Back to sign in
-        </Link>
+        </TextLink>
       }
     >
       <form onSubmit={submit} className="space-y-4">

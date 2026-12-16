@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { changePassword, getMySessions, logoutEverywhere, revokeMySession } from "../api/auth";
 import { errorMessage, errorStatus } from "../api/axios";
-import { FormError } from "../components/AuthLayout";
+import { FormError } from "../components/FormError";
 import { NewPasswordField } from "../components/NewPasswordField";
 import { Page, Section } from "../components/Page";
 import { SessionList } from "../components/SessionList";
@@ -13,7 +13,6 @@ import { CopyButton } from "../components/ui/CopyButton";
 import { ConfirmDialog } from "../components/ui/Dialog";
 import { PasswordField } from "../components/ui/PasswordField";
 import { LoadError, Skeleton } from "../components/ui/States";
-import { capitalize } from "../lib/format";
 import { useMe } from "../lib/hooks";
 
 export default function Account() {
@@ -22,16 +21,14 @@ export default function Account() {
 
   return (
     <Page title="Your account">
-      <Section title="Profile" description="An admin of this tenant can change your email and role.">
+      <Section title="Profile" description="Your Forge account. It manages tenants, and is separate from the users of their apps.">
         <dl className="grid max-w-md grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2">
           <dt className="text-ink-3">Email</dt>
           <dd className="truncate leading-8">{me.email}</dd>
-          <dt className="text-ink-3">Role</dt>
-          <dd className="leading-8">{me.role ? capitalize(me.role) : "None"}</dd>
-          <dt className="text-ink-3">User ID</dt>
+          <dt className="text-ink-3">Account ID</dt>
           <dd className="flex items-center gap-1">
             <code className="truncate font-mono text-xs text-ink-2">{me.id}</code>
-            <CopyButton value={me.id} label="Copy user ID" />
+            <CopyButton value={me.id} label="Copy account ID" />
           </dd>
         </dl>
       </Section>

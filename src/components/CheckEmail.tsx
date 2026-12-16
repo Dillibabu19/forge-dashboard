@@ -1,27 +1,29 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { errorMessage } from "../api/axios";
+import { useAuthSite } from "../lib/authSite";
 import { AuthLayout } from "./AuthLayout";
 import { Button } from "./ui/Button";
+import { TextLink } from "./ui/TextLink";
 
 interface Props {
   email: string;
   description: ReactNode;
   /** Sends the email again. */
-  send: (email: string) => Promise<unknown>;
+  send: () => Promise<unknown>;
 }
 
 export function CheckEmail({ email, description, send }: Props) {
-  const resend = useMutation({ mutationFn: () => send(email) });
+  const { pageTo } = useAuthSite();
+  const resend = useMutation({ mutationFn: send });
   return (
     <AuthLayout
       title="Check your email"
       description={description}
       footer={
-        <Link to="/login" state={{ email }} className="font-medium text-link hover:underline">
+        <TextLink to={pageTo("login")} state={{ email }}>
           Back to sign in
-        </Link>
+        </TextLink>
       }
     >
       {import.meta.env.DEV && (

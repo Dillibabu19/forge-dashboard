@@ -3,7 +3,7 @@ import clsx from "clsx";
 
 // 16px on phones, because iOS zooms the page when a smaller input is focused.
 export const inputClass =
-  "h-9 w-full min-w-0 rounded-md border border-line-strong bg-raised px-2.5 text-base text-ink placeholder:text-ink-3 " +
+  "h-9 w-full min-w-0 rounded-md border border-control bg-raised px-2.5 text-base text-ink placeholder:text-ink-3 " +
   "focus-visible:border-accent focus-visible:outline-offset-0 disabled:bg-panel disabled:text-ink-3 md:text-ui " +
   "aria-[invalid=true]:border-bad";
 
