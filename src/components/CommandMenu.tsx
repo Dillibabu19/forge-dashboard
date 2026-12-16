@@ -70,7 +70,13 @@ function Contents({ isAdmin, close }: { isAdmin: boolean; close: () => void }) {
     { label: "Match system theme", run: theme("system") },
   ].filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
 
-  const matches = query.trim() && isAdmin ? (users.data?.items ?? []) : [];
+  // The last results stay up while the next ones load. Anyone who no longer matches has to go,
+  // or pressing Enter right after typing would open them.
+  const typed = query.trim().toLowerCase();
+  const matches =
+    typed && isAdmin
+      ? (users.data?.items ?? []).filter(({ email }) => email?.toLowerCase().includes(typed))
+      : [];
   const searching = query.trim() !== "" && isAdmin && (users.isFetching || search !== query.trim());
 
   return (

@@ -1,7 +1,9 @@
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { logout } from "../api/auth";
-import { setToken } from "../lib/token";
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useMutation } from "@tanstack/react-query";
+import { errorMessage, signOut } from "../api/axios";
+import { AuthLayout } from "../components/AuthLayout";
+import { Button } from "../components/ui/Button";
 
 /**
  * A route of its own, outside the signed-in pages. Those send people back to where they
@@ -9,16 +11,29 @@ import { setToken } from "../lib/token";
  */
 export default function Logout() {
   const navigate = useNavigate();
+  const [error, setError] = useState<unknown>(null);
+  const { mutate, isPending } = useMutation({
+    mutationFn: signOut,
+    onSuccess: () => navigate("/login", { replace: true }),
+    onError: setError,
+  });
 
-  useEffect(() => {
-    const signOut = async () => {
-      // Sign out here even if the API can't be reached.
-      await logout().catch(() => undefined);
-      setToken(null);
-      navigate("/login", { replace: true });
-    };
-    void signOut();
-  }, [navigate]);
+  useEffect(() => mutate(), [mutate]);
 
-  return null;
+  if (!error) return null;
+  return (
+    <AuthLayout
+      title="We couldn't sign you out"
+      description={`${errorMessage(error)} You're still signed in on this device.`}
+      footer={
+        <Link to="/" className="font-medium text-link hover:underline">
+          Back to the dashboard
+        </Link>
+      }
+    >
+      <Button variant="primary" onClick={() => mutate()} loading={isPending}>
+        Try again
+      </Button>
+    </AuthLayout>
+  );
 }

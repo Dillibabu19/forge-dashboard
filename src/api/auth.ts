@@ -10,7 +10,8 @@ export const signup = (email: string, password: string) =>
 export const resendVerification = (email: string) =>
   api.post("/auth/resend-email-verification", { email });
 
-export const verifyEmail = (token: string) => api.get("/auth/verify-email", { params: { token } });
+export const verifyEmail = async (token: string, password: string) =>
+  (await api.post<{ access_token: string }>("/auth/verify-email", { token, password })).data;
 
 export const forgotPassword = (email: string) => api.post("/auth/forgot-password", { email });
 
@@ -19,8 +20,6 @@ export const resetPassword = (token: string, password: string) =>
 
 export const changePassword = (current_password: string, new_password: string) =>
   api.post("/auth/change-password", { current_password, new_password });
-
-export const logout = () => api.post("/auth/logout");
 
 export const logoutEverywhere = () => api.post("/auth/logout/all");
 

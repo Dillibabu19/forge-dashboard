@@ -9,9 +9,13 @@ interface DialogProps {
   title: string;
   description?: ReactNode;
   children?: ReactNode;
+  /** Ignores Escape and clicks outside, for something that can't be shown again. */
+  sticky?: boolean;
 }
 
-export function Dialog({ open, onOpenChange, title, description, children }: DialogProps) {
+const ignore = (event: Event) => event.preventDefault();
+
+export function Dialog({ open, onOpenChange, title, description, children, sticky }: DialogProps) {
   return (
     <Radix.Root open={open} onOpenChange={onOpenChange}>
       <Radix.Portal>
@@ -19,6 +23,7 @@ export function Dialog({ open, onOpenChange, title, description, children }: Dia
         <Radix.Content
           className="fixed inset-x-4 top-[16vh] z-50 mx-auto max-w-md animate-pop-in rounded-xl bg-raised p-5 shadow-overlay focus:outline-none"
           {...(description ? {} : { "aria-describedby": undefined })}
+          {...(sticky && { onEscapeKeyDown: ignore, onInteractOutside: ignore })}
         >
           <Radix.Title className="text-[15px] font-semibold leading-6">{title}</Radix.Title>
           {description && (
@@ -33,7 +38,7 @@ export function Dialog({ open, onOpenChange, title, description, children }: Dia
   );
 }
 
-interface ConfirmProps extends Omit<DialogProps, "children"> {
+interface ConfirmProps extends Omit<DialogProps, "children" | "sticky"> {
   action: string;
   danger?: boolean;
   pending: boolean;

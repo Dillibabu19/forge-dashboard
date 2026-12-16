@@ -20,10 +20,15 @@ const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
 export function AppShell({ me }: { me: Me }) {
   const [commandOpen, setCommandOpen] = useState(false);
-  const { pathname } = useLocation();
-  // Remembering the page it was opened on closes the drawer after any navigation.
-  const [drawerPage, setDrawerPage] = useState<string | null>(null);
-  const drawerOpen = drawerPage === pathname;
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Any navigation closes the drawer, including Back.
+  const { key } = useLocation();
+  const [lastKey, setLastKey] = useState(key);
+  if (key !== lastKey) {
+    setLastKey(key);
+    setDrawerOpen(false);
+  }
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -37,7 +42,7 @@ export function AppShell({ me }: { me: Me }) {
   }, []);
 
   const openCommand = () => {
-    setDrawerPage(null);
+    setDrawerOpen(false);
     setCommandOpen(true);
   };
 
@@ -48,7 +53,7 @@ export function AppShell({ me }: { me: Me }) {
       </aside>
 
       <div className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-canvas px-2 md:hidden">
-        <Button variant="ghost" icon aria-label="Open menu" onClick={() => setDrawerPage(pathname)}>
+        <Button variant="ghost" icon aria-label="Open menu" onClick={() => setDrawerOpen(true)}>
           <Menu className="size-5" aria-hidden />
         </Button>
         <span className="min-w-0 flex-1 truncate font-semibold">{me.tenant.name ?? me.tenant.slug}</span>
@@ -57,7 +62,7 @@ export function AppShell({ me }: { me: Me }) {
         </Button>
       </div>
 
-      <Radix.Root open={drawerOpen} onOpenChange={(open) => setDrawerPage(open ? pathname : null)}>
+      <Radix.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
         <Radix.Portal>
           <Radix.Overlay className="fixed inset-0 z-40 animate-fade-in bg-black/40 md:hidden" />
           <Radix.Content

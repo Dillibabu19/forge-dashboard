@@ -29,6 +29,7 @@ backend uses it for CORS and for the links in verification emails.
 | `/users`, `/users/:id` | Admins | Find, edit, suspend and delete users, and sign out their devices |
 | `/settings` | Admins | Tenant name, API key, example requests |
 | `/account` | Everyone | Your profile, password and the devices you're signed in on |
+| `/verify-email` | Signed out | Finish signing up, with the emailed link and your password |
 | `/forgot-password`, `/reset-password` | Signed out | Choose a new password through an emailed link |
 
 `Ctrl K` or `⌘K` opens search from any page. `/` jumps to the search box on the Users page.

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
@@ -46,8 +46,10 @@ function useUserFilters() {
 
   const update = (changes: Record<string, string | undefined>) =>
     setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
+      () => {
+        // The address bar is always current. The router's own copy waits for the next render,
+        // which would lose the first of two quick changes.
+        const next = new URLSearchParams(window.location.search);
         next.delete("page"); // a new filter starts at page 1
         for (const [key, value] of Object.entries(changes)) {
           if (value) next.set(key, value);
@@ -204,12 +206,21 @@ export default function Users() {
 }
 
 function UserRow({ user }: { user: User }) {
+  const navigate = useNavigate();
+  const path = `/users/${user.id}`;
+
+  // The link only fills its own cell, because Safari doesn't keep it inside a row.
+  const openRow = (event: MouseEvent<HTMLTableRowElement>) => {
+    if ((event.target as Element).closest("a") || window.getSelection()?.toString()) return;
+    if (event.ctrlKey || event.metaKey || event.shiftKey) window.open(path, "_blank");
+    else navigate(path);
+  };
+
   return (
-    <tr className="relative border-b border-line transition-colors hover:bg-panel">
-      <td className="h-11 truncate px-2">
-        {/* The link covers the whole row, so it can be opened in a new tab from anywhere. */}
+    <tr onClick={openRow} className="cursor-pointer border-b border-line transition-colors hover:bg-panel">
+      <td className="relative h-11 truncate px-2">
         <Link
-          to={`/users/${user.id}`}
+          to={path}
           className="font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
         >
           {user.email}

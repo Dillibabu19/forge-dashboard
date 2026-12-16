@@ -17,6 +17,8 @@ export interface UserUpdate {
   email?: string;
   role_id?: string;
   is_active?: boolean;
+  /** Your own. Needed to make someone an admin or to change an admin's email. */
+  current_password?: string;
 }
 
 export const getUsers = async (params: UserQuery, signal?: AbortSignal) =>

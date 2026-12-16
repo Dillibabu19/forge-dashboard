@@ -125,17 +125,20 @@ export function SignupsChart({ data }: Props) {
         </div>
       )}
 
-      <table className="sr-only">
-        <caption>Signups per day</caption>
-        <tbody>
-          {data.map((day) => (
-            <tr key={day.date}>
-              <th scope="row">{formatDay(day.date)}</th>
-              <td>{day.count}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* On the table itself, sr-only doesn't work: tables grow to fit their rows. */}
+      <div className="sr-only">
+        <table>
+          <caption>Signups per day</caption>
+          <tbody>
+            {data.map((day) => (
+              <tr key={day.date}>
+                <th scope="row">{formatDay(day.date)}</th>
+                <td>{day.count}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

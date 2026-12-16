@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -52,6 +52,7 @@ function PasswordForm({ email }: { email: string }) {
   const queryClient = useQueryClient();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
+  const form = useRef<HTMLFormElement>(null);
 
   const change = useMutation({
     mutationFn: () => changePassword(current, next),
@@ -60,6 +61,9 @@ function PasswordForm({ email }: { email: string }) {
       setNext("");
       toast("Password changed");
       queryClient.invalidateQueries({ queryKey: ["my-sessions"] });
+    },
+    onError: (error) => {
+      if (!form.current) toast.error("Your password wasn't changed", { description: errorMessage(error) });
     },
   });
   const isWrong = errorStatus(change.error) === 400;
@@ -70,7 +74,7 @@ function PasswordForm({ email }: { email: string }) {
   };
 
   return (
-    <form onSubmit={submit} className="max-w-md space-y-5">
+    <form ref={form} onSubmit={submit} className="max-w-md space-y-5">
       {/* Tells password managers which account to update. */}
       <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
       <PasswordField

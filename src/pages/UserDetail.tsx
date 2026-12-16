@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import { Button } from "../components/ui/Button";
 import { CopyButton } from "../components/ui/CopyButton";
 import { ConfirmDialog } from "../components/ui/Dialog";
 import { Field } from "../components/ui/Field";
+import { PasswordField } from "../components/ui/PasswordField";
 import { Select } from "../components/ui/Select";
 import { LoadError, Message, Skeleton } from "../components/ui/States";
 import { Status } from "../components/ui/Status";
@@ -105,13 +106,23 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Saves a change and puts the API's answer on the page. */
-function useUpdateUser(id: string) {
+interface Outcome {
+  onSuccess: (updated: User) => void;
+  onError: (error: unknown) => void;
+}
+
+/** Saves a change and puts the API's answer on the page. Reports the outcome even after the page is left. */
+function useUpdateUser(id: string, outcome: Outcome) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (changes: UserUpdate) => updateUser(id, changes),
+    onError: (error) => {
+      outcome.onError(error);
+      queryClient.invalidateQueries({ queryKey: ["users", id], exact: true }); // it may be out of date here
+    },
     onSuccess: (updated) => {
       queryClient.setQueryData(["users", id], updated);
+      outcome.onSuccess(updated);
       queryClient.invalidateQueries({ queryKey: ["users"] });
       queryClient.invalidateQueries({ queryKey: ["overview"] });
       queryClient.invalidateQueries({ queryKey: ["me"] });
@@ -121,9 +132,14 @@ function useUpdateUser(id: string) {
 
 function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
   const roles = useRoles();
-  const update = useUpdateUser(user.id);
-  const [email, setEmail] = useState(user.email ?? "");
-  const [roleId, setRoleId] = useState(user.role_id ?? "");
+  const { data: me } = useMe();
+  const form = useRef<HTMLFormElement>(null);
+  // Only what was edited here. Anything else could be out of date, and saving it would undo someone's change.
+  const [newEmail, setNewEmail] = useState<string>();
+  const [newRoleId, setNewRoleId] = useState<string>();
+  const [password, setPassword] = useState("");
+  const email = newEmail ?? user.email ?? "";
+  const roleId = newRoleId ?? user.role_id ?? "";
 
   const changes: UserUpdate = {
     ...(email.trim().toLowerCase() !== (user.email ?? "") && { email: email.trim() }),
@@ -131,18 +147,32 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
   };
   const isChanged = Object.keys(changes).length > 0;
 
+  const isAdmin = user.role === "admin";
+  const newRole = roles.data?.find(({ id }) => id === changes.role_id)?.name;
+  const needsPassword = isAdmin ? changes.email !== undefined : newRole === "admin";
+
+  const update = useUpdateUser(user.id, {
+    onSuccess: () => {
+      setNewEmail(undefined);
+      setNewRoleId(undefined);
+      setPassword("");
+      toast("Changes saved");
+    },
+    onError: (error) => {
+      if (form.current) return; // shown next to the field
+      toast.error(`The changes to ${user.email} weren't saved`, { description: errorMessage(error) });
+    },
+  });
+  const message = update.error ? errorMessage(update.error) : undefined;
+  const isPasswordWrong = message === "Current password is incorrect";
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    update.mutate(changes, {
-      onSuccess: (updated) => {
-        setEmail(updated.email ?? "");
-        toast("Changes saved");
-      },
-    });
+    update.mutate({ ...changes, ...(needsPassword && { current_password: password }) });
   };
 
   return (
-    <form onSubmit={submit} className="max-w-md space-y-5">
+    <form ref={form} onSubmit={submit} className="max-w-md space-y-5">
       <Field
         label="Email"
         type="email"
@@ -150,10 +180,11 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
         autoComplete="off"
         value={email}
         onChange={(event) => {
-          setEmail(event.target.value);
+          const { value } = event.target;
+          setNewEmail(value === user.email ? undefined : value);
           update.reset();
         }}
-        error={update.error ? errorMessage(update.error) : undefined}
+        error={isPasswordWrong ? undefined : message}
       />
       <div>
         <div className="mb-1.5 font-medium">Role</div>
@@ -161,7 +192,10 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
           <Select
             label="Role"
             value={roleId}
-            onChange={setRoleId}
+            onChange={(value) => {
+              setNewRoleId(value === user.role_id ? undefined : value);
+              update.reset();
+            }}
             disabled={isSelf}
             className="w-full md:h-9"
             options={roles.data.map(({ id, name }) => ({ value: id, label: capitalize(name) }))}
@@ -180,6 +214,24 @@ function ProfileForm({ user, isSelf }: { user: User; isSelf: boolean }) {
           <CopyButton value={user.id} label="Copy user ID" />
         </div>
       </div>
+      {needsPassword && (
+        <div>
+          {/* Keeps password managers from saving it for the user being edited. */}
+          <input type="text" autoComplete="username" value={me?.email ?? ""} readOnly hidden />
+          <PasswordField
+            label="Your password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              update.reset();
+            }}
+            error={isPasswordWrong ? "That's not your password." : undefined}
+            hint={isAdmin ? "Needed to change an admin's email." : "Needed to make someone an admin."}
+          />
+        </div>
+      )}
       <Button type="submit" variant="primary" disabled={!isChanged} loading={update.isPending}>
         Save changes
       </Button>
@@ -250,22 +302,18 @@ function Sessions({ userId }: { userId: string }) {
 function Access({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const update = useUpdateUser(user.id);
   const [dialog, setDialog] = useState<"suspend" | "delete" | null>(null);
   const onOpenChange = (open: boolean) => !open && setDialog(null);
-  const onError = (error: unknown) => toast.error(errorMessage(error));
 
-  const setActive = (is_active: boolean, message: string) =>
-    update.mutate(
-      { is_active },
-      {
-        onSuccess: () => {
-          setDialog(null);
-          toast(message);
-        },
-        onError,
-      },
-    );
+  const update = useUpdateUser(user.id, {
+    onSuccess: ({ status }) => {
+      setDialog(null);
+      toast(status === "suspended" ? `${user.email} is suspended` : `${user.email} can sign in now`);
+    },
+    onError: (error) =>
+      toast.error(`${user.email} wasn't changed`, { description: errorMessage(error) }),
+  });
+  const setActive = (is_active: boolean) => update.mutate({ is_active });
 
   const remove = useMutation({
     mutationFn: () => deleteUser(user.id),
@@ -276,27 +324,22 @@ function Access({ user }: { user: User }) {
       queryClient.invalidateQueries({ queryKey: ["users"] });
       queryClient.invalidateQueries({ queryKey: ["overview"] });
     },
-    onError,
+    onError: (error) =>
+      toast.error(`${user.email} wasn't deleted`, { description: errorMessage(error) }),
   });
 
   return (
     <div className="divide-y divide-line rounded-lg border border-line">
-      {user.status === "active" && (
-        <AccessRow
-          title="Suspend"
-          description="Blocks sign-in and ends their access now. You can undo this."
-          button={<Button onClick={() => setDialog("suspend")}>Suspend</Button>}
-        />
-      )}
       {user.status === "suspended" && (
         <AccessRow
           title="Reactivate"
-          description="Lets them sign in again."
+          description={
+            user.email_verified_at
+              ? "Lets them sign in again."
+              : "Lets them sign in. They never verified their email, so make sure it's theirs."
+          }
           button={
-            <Button
-              loading={update.isPending}
-              onClick={() => setActive(true, `${user.email} can sign in again`)}
-            >
+            <Button loading={update.isPending} onClick={() => setActive(true)}>
               Reactivate
             </Button>
           }
@@ -307,10 +350,21 @@ function Access({ user }: { user: User }) {
           title="Mark as verified"
           description="Lets them sign in without opening the link in their email."
           button={
-            <Button loading={update.isPending} onClick={() => setActive(true, `${user.email} can sign in now`)}>
+            <Button loading={update.isPending && dialog === null} onClick={() => setActive(true)}>
               Mark as verified
             </Button>
           }
+        />
+      )}
+      {user.status !== "suspended" && (
+        <AccessRow
+          title="Suspend"
+          description={
+            user.status === "active"
+              ? "Blocks sign-in and ends their access now. You can undo this."
+              : "Stops them from verifying their email and signing in. You can undo this."
+          }
+          button={<Button onClick={() => setDialog("suspend")}>Suspend</Button>}
         />
       )}
       <AccessRow
@@ -330,7 +384,7 @@ function Access({ user }: { user: User }) {
         description="They are signed out everywhere and can't sign in until you reactivate them."
         action="Suspend"
         pending={update.isPending}
-        onConfirm={() => setActive(false, `${user.email} is suspended`)}
+        onConfirm={() => setActive(false)}
       />
       <ConfirmDialog
         open={dialog === "delete"}

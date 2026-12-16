@@ -19,30 +19,41 @@ api.interceptors.request.use((config: RetriableRequest) => {
   return config;
 });
 
-let refreshing: Promise<string> | null = null;
-
 /**
- * Each refresh replaces the cookie, so two at once would sign the user out.
- * The promise covers this tab and the lock covers the other ones.
+ * Each refresh replaces the cookie, so two at once would sign the user out. Signing out takes
+ * its turn too, or a refresh that is still running would sign the user back in.
  */
-function refreshAccessToken(staleToken: string | null): Promise<string> {
-  const refresh = async (): Promise<string> => {
+const takeTurn = async <T>(run: () => Promise<T>): Promise<T> =>
+  // Browsers only offer locks on https and localhost.
+  navigator.locks ? await navigator.locks.request("forge-refresh", run) : await run();
+
+let refreshing: Promise<string | null> | null = null;
+
+/** Gives null when the user signed out in the meantime. */
+function refreshAccessToken(staleToken: string | null): Promise<string | null> {
+  const refresh = async () => {
     const current = getToken();
-    if (current && current !== staleToken) return current; // another tab got there first
+    if (current !== staleToken) return current; // another tab got there first
     const { data } = await axios.post<{ access_token: string }>("/auth/refresh", null, options);
     setToken(data.access_token);
     return data.access_token;
   };
-  // Browsers only offer locks on https and localhost.
-  const run = async () =>
-    navigator.locks ? await navigator.locks.request("forge-refresh", refresh) : await refresh();
-  refreshing ??= run().finally(() => {
+  refreshing ??= takeTurn(refresh).finally(() => {
     refreshing = null;
   });
   return refreshing;
 }
 
-const SIGNED_OUT_ROUTES = ["/auth/login", "/auth/signup", "/auth/logout"];
+/** Ends the session, here and in the API. If the API can't be reached, the user stays signed in. */
+export async function signOut() {
+  await refreshing?.catch(() => undefined);
+  await takeTurn(async () => {
+    await axios.post("/auth/logout", null, { ...options, timeout: 10_000 });
+    setToken(null);
+  });
+}
+
+const SIGNED_OUT_ROUTES = ["/auth/login", "/auth/signup", "/auth/verify-email"];
 
 api.interceptors.response.use(undefined, async (error: unknown) => {
   if (!isAxiosError(error) || error.response?.status !== 401) throw error;
@@ -50,14 +61,16 @@ api.interceptors.response.use(undefined, async (error: unknown) => {
   const request = error.config as RetriableRequest | undefined;
   if (!request || request.retried || SIGNED_OUT_ROUTES.includes(request.url ?? "")) throw error;
 
+  let token: string | null;
   try {
-    await refreshAccessToken(request.sentToken ?? null);
+    token = await refreshAccessToken(request.sentToken ?? null);
   } catch (refreshError) {
     // Only a rejected session signs the user out. A rate limit or network error must not.
     const status = isAxiosError(refreshError) ? refreshError.response?.status : undefined;
     if (status === 401 || status === 403) setToken(null);
     throw refreshError;
   }
+  if (!token) throw error;
   request.retried = true;
   return api(request);
 });

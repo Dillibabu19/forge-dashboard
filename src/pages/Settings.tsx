@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { errorMessage } from "../api/axios";
@@ -26,7 +26,7 @@ export default function Settings() {
           </Section>
           <Section
             title="API key"
-            description="Lets your own server read and manage this tenant's users. Keep it out of browsers and mobile apps."
+            description="Lets your own server read and manage this tenant's users. It can't change admins. Keep it out of browsers and mobile apps."
           >
             <ApiKey tenant={tenant.data} />
           </Section>
@@ -49,15 +49,20 @@ export default function Settings() {
 
 function GeneralForm({ tenant }: { tenant: Tenant }) {
   const queryClient = useQueryClient();
-  const [name, setName] = useState(tenant.name ?? "");
+  const [newName, setNewName] = useState<string>(); // unset until edited, so a rename made elsewhere shows up
+  const name = newName ?? tenant.name ?? "";
+  const form = useRef<HTMLFormElement>(null);
 
   const rename = useMutation({
     mutationFn: () => renameTenant(name.trim()),
     onSuccess: (updated) => {
-      setName(updated.name ?? "");
       queryClient.setQueryData(["tenant"], updated);
+      setNewName(undefined);
       queryClient.invalidateQueries({ queryKey: ["me"] });
       toast("Name saved");
+    },
+    onError: (error) => {
+      if (!form.current) toast.error("The new name wasn't saved", { description: errorMessage(error) });
     },
   });
 
@@ -67,13 +72,14 @@ function GeneralForm({ tenant }: { tenant: Tenant }) {
   };
 
   return (
-    <form onSubmit={submit} className="max-w-md space-y-5">
+    <form ref={form} onSubmit={submit} className="max-w-md space-y-5">
       <Field
         label="Name"
         maxLength={255}
         value={name}
         onChange={(event) => {
-          setName(event.target.value);
+          const { value } = event.target;
+          setNewName(value === tenant.name ? undefined : value);
           rename.reset();
         }}
         error={rename.error ? errorMessage(rename.error) : undefined}
@@ -150,6 +156,7 @@ function ApiKey({ tenant }: { tenant: Tenant }) {
         onConfirm={() => rotate.mutate()}
       />
       <Dialog
+        sticky
         open={newKey !== null}
         onOpenChange={(open) => !open && setNewKey(null)}
         title="Copy your new key"
